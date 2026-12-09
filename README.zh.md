@@ -187,7 +187,7 @@ lark-channel-bridge profile export <name> --include-secrets --yes
 | `/invite group` | 允许当前群使用 bot |
 | `/invite all group` | 允许 bot 所在的所有群使用 |
 | `/remove user @某人`, `/remove admin @某人`, `/remove group` | 移除访问控制条目 |
-| `/stop` | 停止当前 run，也可点卡片停止按钮 |
+| `/stop` | 停止当前会话正在运行的任务（当前无运行任务时会明确回复提示） |
 | `/timeout [N\|off\|default]` | 设置或清除当前会话的 idle watchdog |
 | `/ps` | 列出本机 bridge 进程 |
 | `/exit <id\|#>` | 停止指定 bridge 进程 |
@@ -206,6 +206,8 @@ lark-channel-bridge profile export <name> --include-secrets --yes
 - **COT 过程消息**：`关闭` 只发送最终回复；`简略` 先用 COT 消息展示 agent 的过程文本和工具摘要；`详细` 还会展示工具参数和截断后的输出。
 
 开启 COT 后，bridge 会把过程消息和最终答案拆成两条消息。过程消息用于追踪 agent 做了什么；最终答案仍由 agent 原始文本生成，bridge 不做启发式过滤。若 agent 把最终答案也作为普通流式文本输出，COT 过程消息中可能会出现对应片段。
+
+在流式 markdown 模式下，飞书 CardKit 流式卡片会在创建满 10 分钟后自动关闭。对于所有 agent 的长耗时任务，bridge 会在开卡满 8.5 分钟时主动收口当前流式卡片，并在后续有新进度、`/stop` 中断状态或最终回复时自动续开新卡，避免卡片冻结或丢失终态更新。
 
 ## lark-cli 身份策略
 

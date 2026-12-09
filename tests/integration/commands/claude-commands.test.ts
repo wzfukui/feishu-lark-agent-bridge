@@ -254,7 +254,7 @@ describe('Claude slash command visible behavior', () => {
     expect(lastMarkdown(h.channel)).toContain('用法:`/timeout <1-120>`');
   });
 
-  it('handles /stop without sending a new reply', async () => {
+  it('handles /stop without sending a new reply when a run is active', async () => {
     const h = await createHarness();
     const activeRun = h.agent.run({ runId: 'run-active', prompt: 'running' }) as FakeAgentRun;
     h.activeRuns.register('chat-1', activeRun);
@@ -263,6 +263,14 @@ describe('Claude slash command visible behavior', () => {
 
     expect(h.channel.sent).toEqual([]);
     expect(activeRun.stopped).toBe(true);
+  });
+
+  it('replies when /stop is called with no active run in the current scope', async () => {
+    const h = await createHarness();
+
+    await expect(h.run('/stop')).resolves.toBe(true);
+
+    expect(lastMarkdown(h.channel)).toContain('当前会话没有正在运行的任务');
   });
 
   it('lets admins stop and configure comment scopes explicitly', async () => {

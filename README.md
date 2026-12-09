@@ -193,7 +193,7 @@ If a profile was created with the wrong agent kind, stop or unregister any match
 | `/invite group` | Allow the current group to use the bot |
 | `/invite all group` | Allow all groups the bot has joined |
 | `/remove user @name`, `/remove admin @name`, `/remove group` | Remove access entries |
-| `/stop` | Stop the current run, including the card stop button |
+| `/stop` | Stop the current session's active run (replies when nothing is running in this scope) |
 | `/timeout [N\|off\|default]` | Set or clear the current session idle watchdog |
 | `/ps` | List local bridge processes |
 | `/exit <id\|#>` | Stop a bridge process |
@@ -212,6 +212,8 @@ DMs do not require an @ mention. Groups and topic groups require `@bot` by defau
 - **COT process message**: `off` sends only the final reply; `brief` first sends a COT message with agent progress text and tool summaries; `detailed` also includes tool args and truncated output.
 
 When COT is enabled, the bridge splits the process view and final answer into two messages. The COT message is for tracing what the agent did; the final answer is still generated from the agent's raw text, without heuristic bridge-side filtering. If an agent emits final-answer text as ordinary stream text, that text can also appear in the COT process message.
+
+In streaming markdown mode, Feishu CardKit automatically closes streaming cards 10 minutes after creation. For long-running tasks across all agents, the bridge proactively closes the current streaming card at 8.5 minutes and continues subsequent progress, `/stop` interruption notices, and final replies in a fresh streaming card so long runs do not freeze or lose terminal updates.
 
 ## lark-cli identity policy
 

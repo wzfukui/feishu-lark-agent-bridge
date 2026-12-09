@@ -65,6 +65,7 @@ import { commandSessionCatalogIdentity } from './session-catalog-identity';
 import { startKeepalive } from './keepalive';
 import { PendingQueue } from './pending-queue';
 import { ProcessPool } from './process-pool';
+import { createRollingMarkdownStream, type LazyMarkdownProgress } from './rolling-markdown-stream';
 import { fetchQuotedContext, fetchTopicContext, type QuotedContext } from './quote';
 import { lookupMessageThreadId } from './thread-id';
 import { addWorkingReaction, removeReaction } from './reaction';
@@ -1217,23 +1218,11 @@ async function runAgentBatch(deps: RunBatchDeps): Promise<void> {
       }
     } else if (replyMode === 'markdown') {
       let latestState: RunState = initialState;
-      let producerStarted = false;
-      let markdownCtrl: { setContent(markdown: string): Promise<void> } | undefined;
-      const progress = createLazyProgressStream(scope, replyMode, () =>
-        channel.stream(
-          chatId,
-          {
-            markdown: async (ctrl) => {
-              producerStarted = true;
-              if (progress.abandoned()) return;
-              markdownCtrl = ctrl;
-              await ctrl.setContent(renderText(filterForPrefs(latestState)));
-              await renderDone;
-            },
-          },
-          sendOpts,
-        ),
-      );
+      const rolling = createRollingMarkdownStream({
+        scope,
+        filterForPrefs,
+        openStream: (producer) => channel.stream(chatId, { markdown: producer }, sendOpts),
+      });
       const renderDone = processAgentStream(
         handle,
         eventStream,
@@ -1242,21 +1231,20 @@ async function runAgentBatch(deps: RunBatchDeps): Promise<void> {
         recordSession,
         async (state) => {
           latestState = state;
-          if (shouldOpenProgressStream(filterForPrefs(state))) progress.ensureOpen();
-          if (markdownCtrl) {
-            await markdownCtrl.setContent(renderText(filterForPrefs(state)));
-          }
+          await rolling.onState(state);
         },
-      );
+      ).finally(() => {
+        rolling.finish();
+      });
       try {
         await awaitRenderAwareStream({
           mode: replyMode,
-          progress,
+          progress: rolling.progress,
           renderDone,
-          producerStarted: () => producerStarted,
+          producerStarted: () => rolling.producerStarted(),
           fallback: async (state) => {
             if (controls.profileConfig.agentKind === 'codex') return;
-            const body = renderText(filterForPrefs(state));
+            const body = renderText(rolling.continuationState(state));
             if (body.trim()) {
               await channel.send(chatId, { markdown: body }, sendOpts);
             }
@@ -1266,13 +1254,14 @@ async function runAgentBatch(deps: RunBatchDeps): Promise<void> {
         if (controls.profileConfig.agentKind !== 'codex') throw err;
         log.fail('stream', err, { mode: replyMode, step: 'progress-stream' });
       }
-      await recallIfEmptyStreamedReply(channel, progress, filterForPrefs(latestState), scope);
+      const continuation = rolling.continuationState(latestState);
+      await recallIfEmptyStreamedReply(channel, rolling.progress, continuation, scope);
       if (controls.profileConfig.agentKind === 'codex') {
         await sendFinalReply({
           channel,
           chatId,
           scope,
-          state: finalReplyState(progress, filterForPrefs(latestState)),
+          state: finalReplyState(rolling.progress, continuation),
           replyMode,
           sendOpts,
           cardRenderOptions,
@@ -1401,7 +1390,7 @@ function shouldOpenProgressStream(state: RunState): boolean {
  *
  * Terminal notices are dropped for the same reason — the stream rendered them.
  */
-function finalReplyState(progress: LazyProgressStream, state: RunState): RunState {
+function finalReplyState(progress: LazyMarkdownProgress, state: RunState): RunState {
   if (!progress.opened() || progress.abandoned()) return finalAnswerOnlyState(state);
   return {
     ...state,
@@ -1423,7 +1412,7 @@ function finalReplyState(progress: LazyProgressStream, state: RunState): RunStat
  */
 async function recallIfEmptyStreamedReply(
   channel: LarkChannel,
-  progress: LazyProgressStream,
+  progress: LazyMarkdownProgress,
   finalState: RunState,
   scope: string,
 ): Promise<void> {
@@ -1700,7 +1689,7 @@ async function processAgentStream(
 
 async function awaitRenderAwareStream(input: {
   mode: 'card' | 'markdown';
-  progress: LazyProgressStream;
+  progress: LazyMarkdownProgress;
   renderDone: Promise<RunState>;
   producerStarted: () => boolean;
   fallback: (state: RunState) => Promise<void>;

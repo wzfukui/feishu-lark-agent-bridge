@@ -947,9 +947,11 @@ async function handleStop(args: string, ctx: CommandContext): Promise<void> {
         ? `已请求停止 \`${scope}\`。`
         : `未找到正在运行的任务：\`${scope}\`。`,
     );
+  } else if (!ok) {
+    await reply(ctx, '当前会话没有正在运行的任务。');
   }
-  // No reply for the current IM scope: if there was a run, its in-flight
-  // render loop will mark the card as interrupted and re-render.
+  // No extra reply when stopping an active run in the current IM scope:
+  // its in-flight render loop will mark the card as interrupted and re-render.
 }
 
 async function handleTimeout(args: string, ctx: CommandContext): Promise<void> {
