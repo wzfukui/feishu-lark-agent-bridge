@@ -12,6 +12,7 @@ import { evaluateRunPolicy } from '../policy/run-policy';
 import { resolveWorkingDirectory } from '../policy/workspace';
 import { RunRejected } from '../runtime/errors';
 import type { ActiveRuns } from './active-runs';
+import { resolveModelArg } from '../agent/models';
 import { recordRunSessionEvent } from './run-flow';
 import type { RunExecutor } from '../runtime/run-executor';
 import type { SessionCatalog } from '../session/catalog';
@@ -239,8 +240,9 @@ export async function handleCommentMention(deps: CommentDeps): Promise<void> {
             policyFingerprint: policy.policyFingerprint,
           })
         : undefined;
-      const sessionId =
-        canResumeAgentSession && capability.agentId === 'claude'
+      const sessionId = capability.agentId === 'agy'
+        ? catalogEntry?.sessionId
+        : canResumeAgentSession && capability.agentId === 'claude'
           ? sessions.resumeFor(docSessionScopeId, cwdRealpath) ??
             sessions.resumeFor(legacyDocSessionScopeId, cwdRealpath)
           : undefined;
@@ -258,6 +260,9 @@ export async function handleCommentMention(deps: CommentDeps): Promise<void> {
         policy,
         sessionId,
         threadId,
+        ...(capability.agentId === 'agy'
+          ? { model: resolveModelArg('agy', controls.profileConfig.preferences.model) }
+          : {}),
         stopGraceMs: getAgentStopGraceMs(controls.cfg),
         observability: {
           profile: controls.profile,

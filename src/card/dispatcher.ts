@@ -5,6 +5,7 @@ import type { ChatModeCache } from '../bot/chat-mode-cache';
 import type { PendingQueue } from '../bot/pending-queue';
 import type { ProcessPool } from '../bot/process-pool';
 import type { CallbackAuth } from './callback-auth';
+import { parseToolApprovalAction } from './tool-approval';
 import { runCommandHandler, type CommandContext, type Controls } from '../commands';
 import { log } from '../core/logger';
 import { canUseDm, canUseGroup } from '../policy/access';
@@ -83,6 +84,17 @@ export async function handleCardAction(deps: CardDispatchDeps): Promise<void> {
   }
 
   const cmd = typeof payload.cmd === 'string' ? payload.cmd : '';
+  const approval = parseToolApprovalAction(cmd);
+  if (approval) {
+    if (
+      deps.agent.id === 'agy' &&
+      deps.controls.profileConfig.permissions.defaultAccess === 'full' &&
+      verifyBridgeToken(deps, payload, scope, cmd)
+    ) {
+      deps.activeRuns.get(scope)?.run.respondToToolApproval?.(approval.id, approval.allow);
+    }
+    return;
+  }
   if (cmd) {
     if (isSignedBridgeCallback(payload) && !verifyBridgeToken(deps, payload, scope, cmd)) {
       return;

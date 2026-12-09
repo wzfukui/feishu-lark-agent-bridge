@@ -1,4 +1,4 @@
-import type { NormalizedMessage } from '@larksuite/channel';
+import type { CardActionEvent, NormalizedMessage } from '@larksuite/channel';
 import { realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -31,6 +31,7 @@ import { startChannel } from '../../../src/bot/channel.js';
 
 interface MessageHandlerMap {
   message?: (msg: NormalizedMessage) => Promise<void> | void;
+  cardAction?: (evt: CardActionEvent) => Promise<void> | void;
 }
 
 interface FakeLarkChannel {
@@ -61,7 +62,7 @@ interface FakeLarkChannel {
   on(handlers: MessageHandlerMap): void;
   connect(): Promise<void>;
   disconnect(): Promise<void>;
-  getChatMode(chatId: string): Promise<'group' | 'topic'>;
+  getChatMode(chatId: string): Promise<'p2p' | 'group' | 'topic'>;
   getConnectionStatus(): { state: 'connected'; reconnectAttempts: number };
   send(chatId: string, content: unknown, options?: unknown): Promise<{ messageId: string }>;
   stream(chatId: string, input: unknown, options?: unknown): Promise<void>;
@@ -389,6 +390,61 @@ describe('markdown stream startup failures', () => {
     ).toBe(false);
   });
 
+  it.each(['p2p', 'group'] as const)('bridges an AGY %s message through a signed approval to the same waiting turn', async (chatType) => {
+    const h = await createHarness({ agentKind: 'agy', messageReply: 'text' });
+    h.profileConfig.preferences.messageReplyMigrated = true;
+    h.channel.getChatMode = async () => chatType;
+    h.profileConfig.access.allowedChats = ['oc_dm'];
+    const approval = deferred<boolean>();
+    const approvalId = 'a'.repeat(32);
+    const run = vi.spyOn(h.agent, 'run').mockImplementationOnce((opts) => ({
+      runId: opts.runId,
+      events: {
+        async *[Symbol.asyncIterator](): AsyncIterator<AgentEvent> {
+          yield { type: 'tool_approval', id: approvalId, description: 'printf ACP_TEST' };
+          if (await approval.promise) yield { type: 'text', delta: 'APPROVAL_REACHED_ACP' };
+          yield { type: 'done', terminationReason: 'normal' };
+        },
+      },
+      async stop() { approval.resolve(false); },
+      async waitForExit() { return true; },
+      respondToToolApproval(id, allow) {
+        if (id !== approvalId) return false;
+        approval.resolve(allow);
+        return true;
+      },
+    }));
+    await startTestBridge(h);
+    await h.channel.handlers.message?.({
+      ...message('om_approval', 'run'), chatType, senderType: 'user', mentionedBot: true,
+    });
+    await waitFor(() => h.channel.sent.length > 0);
+    expect(run.mock.calls[0]?.[0]).toMatchObject({
+      interactiveToolApproval: true, model: 'gemini-4-neon-high',
+    });
+
+    const { card } = h.channel.sent[0]?.content as {
+      card: { body: { elements: Array<{ behaviors?: Array<{ value: Record<string, unknown> }> }> } };
+    };
+    const value = card.body.elements[1]?.behaviors?.[0]?.value;
+    expect(value).toMatchObject({ bridge_token: expect.any(String) });
+    if (chatType === 'group') {
+      await h.channel.handlers.cardAction?.({
+        chatId: 'oc_dm', messageId: 'sent_1', operator: { openId: 'ou_other' }, action: { value },
+      } as unknown as CardActionEvent);
+      expect(h.channel.sent).toHaveLength(1);
+    }
+    await h.channel.handlers.cardAction?.({
+      chatId: 'oc_dm',
+      messageId: 'sent_1',
+      operator: { openId: 'ou_user' },
+      action: { value },
+    } as unknown as CardActionEvent);
+    await waitFor(() => h.channel.sent.length >= 2);
+    expect(lastMarkdown(h.channel)).toContain('APPROVAL_REACHED_ACP');
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
   it('sends one dedicated final reply card after progress completes in card mode', async () => {
     const progressCards: unknown[] = [];
     const h = await createHarness({
@@ -437,7 +493,7 @@ async function createHarness(options: {
   events?: FakeAgentEvents;
   messageReply?: 'card' | 'markdown' | 'text';
   /** Codex holds its answer back for a dedicated final reply; Claude streams it. */
-  agentKind?: 'claude' | 'codex';
+  agentKind?: 'claude' | 'codex' | 'agy';
 } = {}): Promise<{
   tmp: TmpProfile;
   channel: FakeLarkChannel;
@@ -476,8 +532,8 @@ async function createHarness(options: {
   const sessions = new SessionStore(join(tmp.profile, 'sessions.json'));
   const workspaces = new WorkspaceStore(join(tmp.profile, 'workspaces.json'));
   const agent = new FakeAgentAdapter({
-    id: 'codex',
-    displayName: 'Codex',
+    id: options.agentKind ?? 'codex',
+    displayName: options.agentKind === 'agy' ? 'Google Antigravity' : 'Codex',
     events: options.events ?? [
       [
         {
@@ -508,6 +564,7 @@ async function createHarness(options: {
 }
 
 async function startTestBridge(h: {
+  tmp: TmpProfile;
   profileConfig: ReturnType<typeof createDefaultProfileConfig>;
   agent: FakeAgentAdapter;
   sessions: SessionStore;
@@ -520,6 +577,13 @@ async function startTestBridge(h: {
     sessions: h.sessions,
     workspaces: h.workspaces,
     controls: h.controls,
+    ...(h.profileConfig.agentKind === 'agy' ? {
+      appPaths: {
+        mediaDir: join(h.tmp.profile, 'media'),
+        secretsFile: join(h.tmp.profile, 'secrets.json'),
+        keystoreSaltFile: join(h.tmp.profile, 'keystore.salt'),
+      },
+    } : {}),
   });
   cleanups.push(() => bridge.disconnect());
 }

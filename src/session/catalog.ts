@@ -4,6 +4,7 @@ import { dirname } from 'node:path';
 import { paths } from '../config/paths';
 import { log } from '../core/logger';
 import type { AgentCapabilityId } from '../agent/capability';
+import { isAgentKind } from '../config/profile-schema';
 
 export type CatalogAgentId = AgentCapabilityId;
 export type SessionCatalogStatus = 'active' | 'archived';
@@ -15,7 +16,13 @@ export interface SessionCatalogIdentity {
   policyFingerprint: string;
 }
 
+interface CatalogSessionRef {
+  sessionId: string;
+  updatedAt: number;
+}
+
 export interface SessionCatalogEntry extends SessionCatalogIdentity {
+  agyHistory?: CatalogSessionRef[];
   key: string;
   status: SessionCatalogStatus;
   updatedAt: number;
@@ -45,6 +52,7 @@ export interface SessionCatalogGcOptions {
 const DEFAULT_MAX_ARCHIVED_AGE_MS = 90 * 24 * 60 * 60 * 1000;
 const DEFAULT_MAX_ENTRIES_PER_SCOPE = 20;
 const DEFAULT_MAX_ENTRIES_PER_PROFILE = 1000;
+const MAX_AGY_HISTORY = 19;
 const KEY_SEPARATOR = '\x1f';
 
 export function sessionCatalogKey(input: SessionCatalogIdentity): string {
@@ -96,13 +104,27 @@ export class SessionCatalog {
       });
       return undefined;
     }
-    return { ...entry };
+    return copyEntry(entry);
+  }
+
+  listAgySessions(identity: SessionCatalogIdentity): CatalogSessionRef[] {
+    const entry = this.data.get(sessionCatalogKey(identity));
+    if (!entry || identity.agentId !== 'agy' || !matchesIdentity(entry, identity) ||
+        !entry.sessionId || !isValidAgentEntry(entry)) return [];
+    return [
+      { sessionId: entry.sessionId, updatedAt: entry.updatedAt },
+      ...(entry.agyHistory ?? []).map((item) => ({ ...item })),
+    ];
   }
 
   upsertActive(input: UpsertSessionCatalogInput): SessionCatalogEntry {
     assertAgentIdentity(input);
     const key = sessionCatalogKey(input);
+    const history = input.agentId === 'agy'
+      ? this.listAgySessions(input).filter((item) => item.sessionId !== input.sessionId).slice(0, MAX_AGY_HISTORY)
+      : [];
     const entry: SessionCatalogEntry = {
+      ...(history.length ? { agyHistory: history } : {}),
       key,
       scopeId: input.scopeId,
       agentId: input.agentId,
@@ -116,7 +138,7 @@ export class SessionCatalog {
     };
     this.data.set(key, entry);
     this.schedulePersist();
-    return { ...entry };
+    return copyEntry(entry);
   }
 
   archiveActive(input: ArchiveSessionCatalogInput): boolean {
@@ -133,7 +155,7 @@ export class SessionCatalog {
   }
 
   entries(): SessionCatalogEntry[] {
-    return [...this.data.values()].map((entry) => ({ ...entry }));
+    return [...this.data.values()].map(copyEntry);
   }
 
   gc(options: SessionCatalogGcOptions = {}): void {
@@ -208,13 +230,20 @@ export class SessionCatalog {
   }
 }
 
+function copyEntry(entry: SessionCatalogEntry): SessionCatalogEntry {
+  return {
+    ...entry,
+    ...(entry.agyHistory ? { agyHistory: entry.agyHistory.map((item) => ({ ...item })) } : {}),
+  };
+}
+
 function normalizeEntry(input: unknown): SessionCatalogEntry | undefined {
   if (!input || typeof input !== 'object') return undefined;
   const raw = input as Partial<SessionCatalogEntry>;
   if (
     typeof raw.key !== 'string' ||
     typeof raw.scopeId !== 'string' ||
-    (raw.agentId !== 'claude' && raw.agentId !== 'codex' && raw.agentId !== 'kimi') ||
+    !isAgentKind(raw.agentId) ||
     typeof raw.cwdRealpath !== 'string' ||
     typeof raw.policyFingerprint !== 'string' ||
     (raw.status !== 'active' && raw.status !== 'archived') ||
@@ -233,7 +262,25 @@ function normalizeEntry(input: unknown): SessionCatalogEntry | undefined {
     ...(typeof raw.sessionId === 'string' ? { sessionId: raw.sessionId } : {}),
     ...(typeof raw.threadId === 'string' ? { threadId: raw.threadId } : {}),
     ...(typeof raw.lastSummary === 'string' ? { lastSummary: raw.lastSummary } : {}),
+    ...(raw.agentId === 'agy' && Array.isArray(raw.agyHistory)
+      ? { agyHistory: normalizeAgyHistory(raw.agyHistory, raw.sessionId) }
+      : {}),
   };
+}
+
+function normalizeAgyHistory(items: unknown[], current: string | undefined): CatalogSessionRef[] {
+  const seen = new Set([current]);
+  const result: CatalogSessionRef[] = [];
+  for (const item of items) {
+    if (item === null || typeof item !== 'object') continue;
+    const entry = item as Partial<CatalogSessionRef>;
+    if (typeof entry.sessionId !== 'string' || !entry.sessionId || seen.has(entry.sessionId) ||
+        typeof entry.updatedAt !== 'number' || !Number.isFinite(entry.updatedAt)) continue;
+    seen.add(entry.sessionId);
+    result.push({ sessionId: entry.sessionId, updatedAt: entry.updatedAt });
+    if (result.length === MAX_AGY_HISTORY) break;
+  }
+  return result;
 }
 
 function matchesIdentity(entry: SessionCatalogEntry, input: SessionCatalogIdentity): boolean {
@@ -247,15 +294,14 @@ function matchesIdentity(entry: SessionCatalogEntry, input: SessionCatalogIdenti
 }
 
 function isValidAgentEntry(entry: SessionCatalogEntry): boolean {
-  // kimi sessions are sessionId-based like claude; codex uses threadId.
-  if (entry.agentId === 'claude' || entry.agentId === 'kimi') {
+  if (entry.agentId !== 'codex') {
     return Boolean(entry.sessionId) && !entry.threadId;
   }
   return Boolean(entry.threadId) && !entry.sessionId;
 }
 
 function assertAgentIdentity(input: UpsertSessionCatalogInput): void {
-  if (input.agentId === 'claude' || input.agentId === 'kimi') {
+  if (input.agentId !== 'codex') {
     if (!input.sessionId || input.threadId) {
       throw new Error(
         `${input.agentId} catalog entries require sessionId and must not include threadId`,

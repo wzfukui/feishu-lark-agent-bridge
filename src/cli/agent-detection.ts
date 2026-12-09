@@ -2,7 +2,8 @@ import { constants } from 'node:fs';
 import { access } from 'node:fs/promises';
 import { delimiter, extname, isAbsolute, join } from 'node:path';
 
-export type AgentKind = 'claude' | 'codex' | 'kimi';
+import type { AgentKind } from '../config/profile-schema';
+export type { AgentKind } from '../config/profile-schema';
 
 export interface DetectedAgent {
   kind: AgentKind;
@@ -49,6 +50,7 @@ export async function detectInstalledAgents(): Promise<DetectedAgent[]> {
     { kind: 'claude', command: process.env.LARK_CHANNEL_CLAUDE_BIN ?? 'claude' },
     { kind: 'codex', command: process.env.LARK_CHANNEL_CODEX_BIN ?? 'codex' },
     { kind: 'kimi', command: process.env.LARK_CHANNEL_KIMI_BIN ?? 'kimi' },
+    { kind: 'agy', command: process.env.LARK_CHANNEL_AGY_BIN ?? 'agy' },
   ];
   const detected: DetectedAgent[] = [];
   for (const candidate of candidates) {

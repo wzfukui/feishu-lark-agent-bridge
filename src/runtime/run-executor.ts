@@ -22,6 +22,7 @@ export interface SubmitRunInput {
   threadId?: string;
   model?: string;
   images?: readonly string[];
+  interactiveToolApproval?: boolean;
   stopGraceMs?: number;
   nowait?: boolean;
   observability?: {
@@ -101,6 +102,7 @@ export class RunExecutor {
       threadId: input.threadId,
       model: input.model,
       images: input.images,
+      interactiveToolApproval: input.interactiveToolApproval,
       sandbox: input.policy.sandbox,
       permissionMode: input.policy.permissionMode,
       stopGraceMs: input.stopGraceMs,

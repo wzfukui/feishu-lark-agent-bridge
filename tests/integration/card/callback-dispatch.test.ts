@@ -1,10 +1,11 @@
 import type { CardActionEvent } from '@larksuite/channel';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ActiveRuns } from '../../../src/bot/active-runs.js';
 import type { ChatModeCache } from '../../../src/bot/chat-mode-cache.js';
 import { PendingQueue } from '../../../src/bot/pending-queue.js';
 import { CallbackAuth } from '../../../src/card/callback-auth.js';
 import { CallbackNonceStore } from '../../../src/card/callback-store.js';
+import { toolApprovalCard } from '../../../src/card/tool-approval.js';
 import { handleCardAction } from '../../../src/card/dispatcher.js';
 import type { Controls } from '../../../src/commands/index.js';
 import { createDefaultProfileConfig } from '../../../src/config/profile-schema.js';
@@ -100,6 +101,30 @@ describe('signed card callback dispatch', () => {
     expect(queued[0]?.content).toBe('[card-click] {"choice":"a"}');
   });
 
+  it('sends a signed AGY approval to the live run exactly once without enqueuing a chat turn', async () => {
+    const h = await createHarness({ chatMode: 'p2p', agy: true });
+    const approve = vi.fn(() => true);
+    const run = h.agent.run({ runId: 'run-active', prompt: 'running' });
+    Object.assign(run, { respondToToolApproval: approve });
+    h.activeRuns.register('oc_group', run);
+    const id = 'a'.repeat(32);
+    const card = toolApprovalCard({ type: 'tool_approval', id, description: 'printf TEST' }, h.token);
+    const [, button] = (card as { body: { elements: Array<{ behaviors?: Array<{ value: Record<string, unknown> }> }> } }).body.elements;
+    const value = button?.behaviors?.[0]?.value;
+    expect(value).toBeDefined();
+    const cmd = 'agy-tool-approval.' + id + '.allow';
+
+    await h.dispatch({ cmd });
+    await h.dispatch({ cmd, bridge_token: h.token(cmd, { operatorOpenId: 'ou_other' }) });
+    await h.dispatch({ ...value, cmd: 'agy-tool-approval.' + 'b'.repeat(32) + '.allow' });
+    expect(approve).not.toHaveBeenCalled();
+    await h.dispatch(value!);
+    await h.dispatch(value!);
+    expect(approve).toHaveBeenCalledTimes(1);
+    expect(approve).toHaveBeenCalledWith(id, true);
+    expect(h.pending.cancel('oc_group')).toHaveLength(0);
+  });
+
   it('rejects bridge callbacks when callback auth is unavailable', async () => {
     const h = await createHarness({ callbackAuth: false });
     const activeRun = h.agent.run({ runId: 'run-active', prompt: 'running' }) as FakeAgentRun;
@@ -133,22 +158,22 @@ type Harness = {
 };
 
 async function createHarness(
-  opts: { callbackAuth?: boolean; chatMode?: 'p2p' | 'group' | 'topic' } = {},
+  opts: { callbackAuth?: boolean; chatMode?: 'p2p' | 'group' | 'topic'; agy?: boolean } = {},
 ): Promise<Harness> {
   const tmp = await createTmpProfile('callback-dispatch-test-');
   const channel = createFakeChannel();
   const sessions = new SessionStore(`${tmp.profile}/sessions.json`);
   const workspaces = new WorkspaceStore(`${tmp.profile}/workspaces.json`);
   const activeRuns = new ActiveRuns();
-  const agent = new FakeAgentAdapter();
+  const agent = new FakeAgentAdapter(opts.agy ? { id: 'agy' } : {});
   const pending = new PendingQueue(60_000, () => {});
   const store = new CallbackNonceStore(`${tmp.profile}/callback-nonces.json`);
   const controls = {
     profile: 'claude',
     profileConfig: createDefaultProfileConfig({
-      agentKind: 'claude',
+      agentKind: opts.agy ? 'agy' : 'claude',
       accounts: { app: { id: 'app-id', secret: 'secret', tenant: 'feishu' } },
-      access: { allowedChats: ['oc_group'] },
+      access: { allowedChats: ['oc_group'], ...(opts.agy ? { allowedUsers: ['ou_operator'] } : {}) },
     }),
     botOwnerId: 'ou_owner',
     ownerRefreshState: 'ok',
@@ -157,9 +182,9 @@ async function createHarness(
     async exit() {},
     configPath: `${tmp.profile}/config.json`,
     cfg: createDefaultProfileConfig({
-      agentKind: 'claude',
+      agentKind: opts.agy ? 'agy' : 'claude',
       accounts: { app: { id: 'app-id', secret: 'secret', tenant: 'feishu' } },
-      access: { allowedChats: ['oc_group'] },
+      access: { allowedChats: ['oc_group'], ...(opts.agy ? { allowedUsers: ['ou_operator'] } : {}) },
     }),
     processId: 'proc-1',
   } satisfies Controls;

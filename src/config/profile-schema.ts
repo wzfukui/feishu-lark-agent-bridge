@@ -13,7 +13,12 @@ import {
   type PermissionSource,
 } from './permissions';
 
-export type AgentKind = 'claude' | 'codex' | 'kimi';
+export const AGENT_KINDS = ['claude', 'codex', 'kimi', 'agy'] as const;
+export type AgentKind = typeof AGENT_KINDS[number];
+
+export function isAgentKind(value: unknown): value is AgentKind {
+  return AGENT_KINDS.some((kind) => kind === value);
+}
 export type SandboxMode = CodexSandboxMode;
 export type { AccessMode, PermissionConfig, PermissionSource };
 
@@ -248,8 +253,8 @@ export function normalizeProfileConfig(input: unknown): ProfileConfig {
   if (raw.schemaVersion !== 2) {
     throw new Error('profile schemaVersion must be 2');
   }
-  if (raw.agentKind !== 'claude' && raw.agentKind !== 'codex' && raw.agentKind !== 'kimi') {
-    throw new Error('agentKind must be claude, codex or kimi');
+  if (!isAgentKind(raw.agentKind)) {
+    throw new Error('agentKind must be claude, codex, kimi or agy');
   }
   const accounts = normalizeAccounts(raw.accounts);
   if (raw.agentKind === 'codex' && !raw.codex) {

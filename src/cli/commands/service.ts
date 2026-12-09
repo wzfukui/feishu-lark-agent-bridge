@@ -605,9 +605,10 @@ async function maybeResolveProfileRuntime(
 }
 
 function agentDisplay(agentKind: ProcessEntry['agentKind']): { id: string; displayName: string } {
-  return agentKind === 'codex'
-    ? { id: 'codex', displayName: 'Codex CLI' }
-    : agentKind === 'kimi'
-      ? { id: 'kimi', displayName: 'Kimi Code' }
-      : { id: 'claude', displayName: 'Claude Code' };
+  switch (agentKind) {
+    case 'codex': return { id: 'codex', displayName: 'Codex CLI' };
+    case 'kimi': return { id: 'kimi', displayName: 'Kimi Code' };
+    case 'agy': return { id: 'agy', displayName: 'Google Antigravity' };
+    default: return { id: 'claude', displayName: 'Claude Code' };
+  }
 }

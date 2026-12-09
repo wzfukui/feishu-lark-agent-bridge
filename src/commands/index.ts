@@ -155,7 +155,8 @@ type Handler = (args: string, ctx: CommandContext) => Promise<void>;
 
 interface ResumeCandidate {
   scopeId: string;
-  agentId: 'claude' | 'codex' | 'kimi';
+  agentId: SessionCatalogIdentity['agentId'];
+  agyCatalog?: SessionCatalog;
   cwdRealpath: string;
   policyFingerprint: string;
   sessionId?: string;
@@ -594,7 +595,22 @@ async function handleResume(args: string, ctx: CommandContext): Promise<void> {
     return;
   }
 
-  // sessionId-based agents: claude and kimi
+  if (ctx.controls.profileConfig.agentKind === 'agy') {
+    const catalog = ctx.sessionCatalog;
+    const identity = ctx.sessionCatalogIdentity;
+    const entries = catalog && identity
+      ? catalog.listAgySessions(identity).slice(0, limit).map((item) => ({
+        sessionId: issueResumeCandidate(identity, { sessionId: item.sessionId }, catalog),
+        preview: 'Antigravity 会话',
+        relTime: formatRelTime(item.updatedAt),
+        detail: '已由 bridge 记录',
+        current: catalog.activeFor(identity)?.sessionId === item.sessionId,
+      }))
+      : [];
+    await ctx.channel.send(ctx.msg.chatId, { card: resumeCard(cwd, entries) }, commandReplyOptions(ctx));
+    return;
+  }
+
   const agentKind = ctx.controls.profileConfig.agentKind;
   const sessions =
     agentKind === 'kimi'
@@ -625,6 +641,21 @@ async function handleResume(args: string, ctx: CommandContext): Promise<void> {
 }
 
 async function applyResume(sessionId: string, ctx: CommandContext): Promise<void> {
+  if (ctx.controls.profileConfig.agentKind === 'agy') {
+    const catalog = ctx.sessionCatalog;
+    const identity = ctx.sessionCatalogIdentity;
+    const chosen = ctx.chatMode === 'p2p' && catalog && identity
+      ? consumeResumeCandidate(sessionId, identity, catalog)?.sessionId
+      : undefined;
+    if (!catalog || !identity || !chosen || !catalog.listAgySessions(identity).some((item) => item.sessionId === chosen)) {
+      await reply(ctx, '请私聊 bot 使用 /resume，选择当前工作区和权限策略下的 Antigravity 会话。');
+      return;
+    }
+    ctx.activeRuns.interrupt(ctx.scope);
+    catalog.upsertActive({ ...identity, sessionId: chosen });
+    await reply(ctx, RESUME_APPLIED_REPLY);
+    return;
+  }
   if (ctx.sessionCatalog && ctx.sessionCatalogIdentity) {
     const entry = ctx.sessionCatalog.activeFor(ctx.sessionCatalogIdentity);
     const resolved = consumeResumeCandidate(sessionId, ctx.sessionCatalogIdentity);
@@ -698,6 +729,7 @@ async function applyResume(sessionId: string, ctx: CommandContext): Promise<void
 function issueResumeCandidate(
   identity: SessionCatalogIdentity,
   target: { sessionId: string } | { threadId: string },
+  agyCatalog?: SessionCatalog,
 ): string {
   pruneResumeCandidates();
   let nonce = randomUUID().slice(0, 12);
@@ -708,6 +740,7 @@ function issueResumeCandidate(
     cwdRealpath: identity.cwdRealpath,
     policyFingerprint: identity.policyFingerprint,
     ...target,
+    agyCatalog,
     expiresAt: Date.now() + RESUME_CANDIDATE_TTL_MS,
   });
   return nonce;
@@ -716,10 +749,12 @@ function issueResumeCandidate(
 function consumeResumeCandidate(
   nonce: string,
   identity: SessionCatalogIdentity,
+  agyCatalog?: SessionCatalog,
 ): ResumeCandidate | undefined {
   pruneResumeCandidates();
   const candidate = resumeCandidates.get(nonce);
   if (!candidate) return undefined;
+  if (candidate.agentId === 'agy' && candidate.agyCatalog !== agyCatalog) return undefined;
   resumeCandidates.delete(nonce);
   if (
     candidate.scopeId !== identity.scopeId ||
@@ -798,6 +833,15 @@ function runtimeAccessStatus(
       ),
     };
   }
+  if (profileConfig.agentKind === 'agy') {
+    const { defaultAccess, maxAccess } = profileConfig.permissions;
+    return {
+      label: 'access',
+      value: defaultAccess === 'full'
+        ? 'full · ACP'
+        : defaultAccess + '/' + maxAccess + ' · AGY 仅支持 full',
+    };
+  }
   if (profileConfig.agentKind === 'kimi') {
     // kimi headless runs always use kimi's own `auto` approval policy; the
     // bridge access mode still applies bridge-side, so show it directly.
@@ -849,8 +893,7 @@ async function handleStatus(_args: string, ctx: CommandContext): Promise<void> {
   const sess = ctx.sessions.getRaw(ctx.scope);
   const agentKind = ctx.controls.profileConfig.agentKind;
   const isCodex = agentKind === 'codex';
-  // kimi and codex sessions are tracked only in the catalog; claude uses the
-  // legacy per-scope store.
+  // Claude still uses the legacy per-scope store.
   const catalogEntry =
     agentKind !== 'claude' && ctx.sessionCatalog && ctx.sessionCatalogIdentity
       ? ctx.sessionCatalog.activeFor(ctx.sessionCatalogIdentity)
@@ -858,7 +901,7 @@ async function handleStatus(_args: string, ctx: CommandContext): Promise<void> {
   const card = statusCard({
     profileName: ctx.controls.profile,
     cwd,
-    sessionId: isCodex ? catalogEntry?.threadId : agentKind === 'kimi' ? catalogEntry?.sessionId : sess?.sessionId,
+    sessionId: isCodex ? catalogEntry?.threadId : agentKind === 'claude' ? sess?.sessionId : catalogEntry?.sessionId,
     emptySessionText: isCodex ? '(未建立)' : undefined,
     sessionStale: agentKind === 'claude' && Boolean(cwd && sess && sess.cwd !== cwd),
     agentName: ctx.agent.displayName,

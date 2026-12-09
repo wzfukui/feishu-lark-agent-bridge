@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CardActionEvent, NormalizedMessage } from '@larksuite/channel';
-import { claudeCapability, codexCapability, kimiCapability } from '../../../src/agent/capability.js';
+import { capabilityFor } from '../../../src/agent/capability.js';
 import { ActiveRuns } from '../../../src/bot/active-runs.js';
 import type { ChatModeCache } from '../../../src/bot/chat-mode-cache.js';
 import { PendingQueue } from '../../../src/bot/pending-queue.js';
@@ -135,6 +135,32 @@ describe('agent-aware resume commands', () => {
     });
     expect(h.sessions.getRaw('chat-1')).toBeUndefined();
     expect(lastMarkdown(h.channel)).toContain('已完成');
+  });
+
+  it('offers only bridge-owned Antigravity history and requires a one-time scoped selection', async () => {
+    const h = await createHarness('agy');
+    h.catalog.upsertActive({ ...h.identity, sessionId: 'agy-before-new', now: 1000 });
+    await h.run('/new');
+    h.catalog.upsertActive({ ...h.identity, sessionId: 'agy-current', now: 2000 });
+    h.catalog.upsertActive({ ...h.identity, policyFingerprint: 'other-policy', sessionId: 'other-owner', now: 3000 });
+    await h.catalog.flush();
+    await h.catalog.load();
+
+    await h.run('/resume');
+    const card = lastContent(h.channel);
+    expect(JSON.stringify(card)).not.toMatch(/agy-before-new|agy-current|other-owner/);
+    const nonces = resumeArgsFromCard(card);
+    expect(nonces).toHaveLength(2);
+
+    await h.run('/resume use agy-before-new');
+    await h.run('/resume use ' + nonces[1], { chatMode: 'group' });
+    expect(h.catalog.activeFor(h.identity)?.sessionId).toBe('agy-current');
+
+    await h.dispatchResumeArg(nonces[1]!);
+    expect(h.catalog.activeFor(h.identity)?.sessionId).toBe('agy-before-new');
+    expect(h.sessions.getRaw('chat-1')).toBeUndefined();
+    await h.run('/resume use ' + nonces[1]);
+    expect(lastMarkdown(h.channel)).toContain('请私聊');
   });
 
   it('shows the kimi catalog session id and access label in /status', async () => {
@@ -445,12 +471,8 @@ async function commandIdentity(
 ): Promise<SessionCatalogIdentity> {
   const workspace = await resolveWorkingDirectory(cwd);
   if (!workspace.ok) throw new Error(workspace.userVisible);
-  const capability =
-    agentKind === 'codex'
-      ? codexCapability(profileConfig)
-      : agentKind === 'kimi'
-        ? kimiCapability(profileConfig)
-        : claudeCapability(profileConfig);
+  expect(profileConfig.agentKind).toBe(agentKind);
+  const capability = capabilityFor(profileConfig);
   const access = canUseDm(profileConfig, controls, 'ou-user');
   const policy = evaluateRunPolicy({
     scope: {

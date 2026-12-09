@@ -1,4 +1,4 @@
-import type { AgentCapability } from '../agent/capability';
+import { AGY_FULL_ACCESS_REQUIRED, type AgentCapability } from '../agent/capability';
 import {
   accessToClaudePermissionMode,
   accessToCodexSandbox,
@@ -77,6 +77,7 @@ export interface RunPolicyReject {
     code:
       | 'access-denied'
       | 'folder-allowlist-unverified'
+      | 'agent-access-mode-unsupported'
       | 'required-attachment-rejected';
     userVisible: string;
   };
@@ -109,6 +110,9 @@ export function evaluateRunPolicy(input: RunPolicyInput): RunPolicyResult {
     input.profileConfig.permissions.maxAccess,
     input.capability.permissions.maxAccess,
   );
+  if (input.capability.agentId === 'agy' && accessMode !== 'full') {
+    return reject('agent-access-mode-unsupported', AGY_FULL_ACCESS_REQUIRED);
+  }
   const sandbox = accessToCodexSandbox(accessMode);
   const permissionMode = accessToClaudePermissionMode(
     accessMode,

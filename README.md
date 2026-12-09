@@ -1,6 +1,6 @@
 # lark-channel-bridge
 
-A lightweight bot that bridges Feishu / Lark messenger with your local Claude Code, Codex, or Kimi Code CLI. Run one command, scan a QR code to bind a PersonalAgent app, and talk to your local coding agent from chat.
+A lightweight bot that bridges Feishu / Lark messenger with your local Claude Code, Codex, Kimi Code, or Google Antigravity CLI. Run one command, scan a QR code to bind a PersonalAgent app, and talk to your local coding agent from chat.
 
 [中文 README](./README.zh.md)
 
@@ -8,7 +8,7 @@ For a product walkthrough, see the [Feishu document](https://larkcommunity.feish
 
 ## What it does
 
-- Forwards Feishu / Lark messages to local Claude Code, Codex, or Kimi Code CLI. Send a DM directly, or `@bot` in a group.
+- Forwards Feishu / Lark messages to local Claude Code, Codex, Kimi Code, or Google Antigravity CLI. Send a DM directly, or `@bot` in a group.
 - **Streaming card**: text replies and tool calls update on one Lark card in real time.
 - **COT process messages**: optionally send a process message with agent progress text and tool calls, then send the final answer separately.
 - **Session continuity**: each chat, topic, or document comment thread keeps its own session.
@@ -24,6 +24,7 @@ For a product walkthrough, see the [Feishu document](https://larkcommunity.feish
   - Claude Code: `claude`, see https://docs.anthropic.com/en/docs/claude-code/quickstart
   - Codex CLI: `codex`, see https://developers.openai.com/codex/cli
   - Kimi Code: `kimi`, see https://www.kimi.com/code/docs/en/
+  - Google Antigravity CLI: `agy` with ACP support, see [Google’s installation guide](https://antigravity.google/docs/cli-getting-started/)
 - A Feishu / Lark **PersonalAgent** app. The first-run QR wizard can create and bind one for you.
 
 ## Install
@@ -89,14 +90,15 @@ Platform mapping:
 
 Daemon logs are under `~/.lark-channel/profiles/<profile>/logs/daemon/`.
 
-### Multiple profiles: Claude, Codex, and Kimi
+### Multiple profiles
 
-By default, the bridge starts with the currently selected profile. Use `profile use <name>` to change it. Each profile keeps its own app credentials, sessions, working directories, and logs. Create multiple profiles only when you need to connect multiple PersonalAgent apps, or run Claude, Codex, and Kimi as separate bots:
+By default, the bridge starts with the currently selected profile. Use `profile use <name>` to change it. Each profile keeps its own app credentials, sessions, working directories, and logs. Create multiple profiles only when you need to connect multiple PersonalAgent apps, or run agents as separate bots:
 
 ```bash
 lark-channel-bridge start --profile claude --agent claude
 lark-channel-bridge start --profile codex --agent codex
 lark-channel-bridge start --profile kimi --agent kimi
+lark-channel-bridge start --profile agy --agent agy
 ```
 
 For example, to restart only the Codex bot:
@@ -106,19 +108,53 @@ lark-channel-bridge restart --profile codex
 lark-channel-bridge status --profile codex
 ```
 
+### Google Antigravity
+
+The bridge uses the Antigravity Agent Client Protocol (ACP). It was verified
+with AGY 1.5.27. [Google ACP documentation](https://antigravity.google/docs/cli/acp/)
+
+1. Sign in to AGY as the OS user who will run the bridge. Over SSH, run
+   `agy acp --login` and complete Google's browser authorization.
+2. Run `lark-channel-bridge run --profile agy --agent agy`. The first run
+   shows a Feishu authorization URL. Open it on your computer to authorize
+   and create or connect a PersonalAgent bot.
+3. Wait for the terminal to confirm that the profile is online. If your
+   organization requires publication approval, publish the app before testing.
+   Open the bot in Feishu and send it a direct message.
+
+Set `LARK_CHANNEL_AGY_BIN` to the absolute path to `agy` if it is missing from
+the service's PATH. For an isolated configuration, set
+`LARK_CHANNEL_HOME="$HOME/.lark-channel-agy"` when running the bridge and its
+profile commands.
+
+The default is Gemini 4 Neon High (`gemini-4-neon-high`). Use `/config` to
+choose another model or effort available to your account. The bridge stores
+conversation history for `/resume` and forwards native image attachments up to
+20 MiB in total per turn.
+
+AGY profiles require effective bridge access `full`. Antigravity applies its
+local tool rules. When it requests approval in a direct message or a group chat, the original
+requester can allow the operation once or reject it within two minutes. The
+bridge denies requests in contexts without an approval card.
+
+A live Feishu direct-message test confirmed that the bot received messages and
+replied using Gemini 4 Neon High. Native image input, session resume, and tool
+approval were verified against the real AGY ACP process. The Feishu approval
+card was verified in a simulated integration test.
+
 ## Commands
 
 ### Host CLI
 
 ```text
-lark-channel-bridge run [--profile <name>] [--agent claude|codex|kimi] [--workspace <path>] [-c <config>]
-lark-channel-bridge migrate [--profile <name>] [--agent claude|codex|kimi]
+lark-channel-bridge run [--profile <name>] [--agent claude|codex|kimi|agy] [--workspace <path>] [-c <config>]
+lark-channel-bridge migrate [--profile <name>] [--agent claude|codex|kimi|agy]
 lark-channel-bridge ps
 lark-channel-bridge kill <id|#>
 lark-channel-bridge --help
 ```
 
-`profile use <name>` changes the profile used by later default starts. Use these profile management commands when running separate Claude / Codex / Kimi bots, connecting multiple PersonalAgent apps, or doing scripted deployment:
+`profile use <name>` changes the profile used by later default starts. Use these profile management commands when running separate agent bots, connecting multiple PersonalAgent apps, or doing scripted deployment:
 
 ```bash
 lark-channel-bridge profile create claude --agent claude
@@ -310,7 +346,7 @@ Cloud-doc comments do not need a separate workspace binding or document allowlis
 
 ## FAQ
 
-**The bot stays silent or the local CLI never replies.** Usually the local `claude`, `codex`, or `kimi` CLI is not logged in, or the current session points to a working directory that no longer exists. Send `/status` to inspect; `/new` often fixes it by starting a fresh session.
+**The bot stays silent or the local CLI never replies.** Usually the profile’s local CLI is not logged in, or the current session points to a working directory that no longer exists. Send `/status` to inspect; `/new` often fixes it by starting a fresh session.
 
 **The agent subprocess looks frozen (card stuck on the last frame).** The bridge supports an idle watchdog: if the agent emits nothing for N minutes, the process is killed and the card is annotated with the auto-termination reason. Disabled by default. Enable with `/config` globally, or `/timeout 10` for the current session; `/timeout off` disables it for the session; `/timeout default` clears the session override.
 

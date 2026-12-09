@@ -58,6 +58,8 @@ import type { WorkspaceStore } from '../workspace/store';
 import { ActiveRuns, type RunHandle } from './active-runs';
 import { ChatModeCache, type ChatMode } from './chat-mode-cache';
 import { handleCommentMention } from './comments';
+import { AGY_APPROVAL_TIMEOUT_MS } from '../agent/agy/adapter';
+import { toolApprovalCard } from '../card/tool-approval';
 import { recordRunSessionEvent, startRunFlow } from './run-flow';
 import { commandSessionCatalogIdentity } from './session-catalog-identity';
 import { startKeepalive } from './keepalive';
@@ -970,6 +972,8 @@ async function runAgentBatch(deps: RunBatchDeps): Promise<void> {
     executor,
     now: Date.now(),
     stopGraceMs: getAgentStopGraceMs(controls.cfg),
+    interactiveToolApproval: capability.agentId === 'agy' &&
+      firstMsg.senderType === 'user' && Boolean(callbackAuth),
     observability: {
       profile: controls.profile,
       agent: capability.agentId,
@@ -991,7 +995,27 @@ async function runAgentBatch(deps: RunBatchDeps): Promise<void> {
   const { execution, cwdRealpath: cwd } = flow;
   activePolicyFingerprints.set(scope, flow.policy.policyFingerprint);
   const handle = execution.handle;
-  const eventStream = execution.subscribe();
+  const eventStream = deliverToolApprovals(execution.subscribe(), async (event) => {
+    if (handle.interrupted || !callbackAuth) {
+      execution.run.respondToToolApproval?.(event.id, false);
+      return;
+    }
+    try {
+      const card = toolApprovalCard(event, (action) => callbackAuth.sign({
+        runId: execution.runId,
+        scope,
+        chatId,
+        operatorOpenId: firstMsg.senderId,
+        action,
+        policyFingerprint: flow.policy.policyFingerprint,
+        ttlMs: AGY_APPROVAL_TIMEOUT_MS,
+      }));
+      await channel.send(chatId, { card }, sendOpts);
+    } catch {
+      execution.run.respondToToolApproval?.(event.id, false);
+      log.warn('agent', 'tool-approval-card-send-failed', { scope });
+    }
+  });
   if (flow.resumeFrom) {
     log.info('session', 'resume', { sessionId: flow.resumeFrom, cwd });
   } else {
@@ -1544,6 +1568,16 @@ function outboundLogFields(
  * on every state transition. Used by both card and markdown reply modes —
  * the only difference between the two is what `flush` does with the state.
  */
+async function* deliverToolApprovals(
+  events: AsyncIterable<AgentEvent>,
+  send: (event: Extract<AgentEvent, { type: 'tool_approval' }>) => Promise<void>,
+): AsyncIterable<AgentEvent> {
+  for await (const event of events) {
+    if (event.type === 'tool_approval') void send(event);
+    else yield event;
+  }
+}
+
 async function processAgentStream(
   handle: RunHandle,
   events: AsyncIterable<AgentEvent>,

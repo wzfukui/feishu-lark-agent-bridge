@@ -262,7 +262,7 @@ describe('profile runtime resolver', () => {
       expect(message).toContain(claude);
       expect(message).toContain('codex');
       expect(message).toContain(codex);
-      expect(message).toContain('--agent <claude|codex|kimi>');
+      expect(message).toContain('--agent <claude|codex|kimi|agy>');
     } finally {
       process.env.PATH = oldPath;
       if (oldClaude === undefined) {

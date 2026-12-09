@@ -1,10 +1,11 @@
+import { AgyAdapter } from '../agent/agy/adapter';
 import { ClaudeAdapter } from '../agent/claude/adapter';
 import { CodexAdapter } from '../agent/codex/adapter';
 import { KimiAdapter } from '../agent/kimi/adapter';
 import { AgentPreflightError, type AgentAvailability, type LocalAgentId } from '../agent/preflight';
 import type { AgentAdapter } from '../agent/types';
 import type { AppPaths } from '../config/app-paths';
-import type { AgentKind, ProfileConfig } from '../config/profile-schema';
+import { isAgentKind, type AgentKind, type ProfileConfig } from '../config/profile-schema';
 import type { AcquiredRuntimeLock } from './locks';
 
 /**
@@ -53,6 +54,7 @@ export function createRuntimeAgent(
   if (profileConfig.agentKind === 'kimi') {
     return new KimiAdapter({ larkChannel });
   }
+  if (profileConfig.agentKind === 'agy') return new AgyAdapter({ larkChannel });
   return new ClaudeAdapter({ larkChannel });
 }
 
@@ -60,8 +62,7 @@ export async function checkRuntimeAgentAvailability(agent: AgentAdapter): Promis
   if (agent.checkAvailability) return agent.checkAvailability();
   const ok = await agent.isAvailable();
   if (ok) return { ok: true };
-  const agentId: LocalAgentId =
-    agent.id === 'codex' ? 'codex' : agent.id === 'kimi' ? 'kimi' : 'claude';
+  const agentId: LocalAgentId = isAgentKind(agent.id) ? agent.id : 'claude';
   const diagnostic = {
     code: 'agent-binary-not-found' as const,
     agentId,

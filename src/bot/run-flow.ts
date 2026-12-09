@@ -35,6 +35,7 @@ export interface StartRunFlowInput {
   executor: RunExecutor;
   now: number;
   stopGraceMs?: number;
+  interactiveToolApproval?: boolean;
   observability?: {
     profile: string;
     agent: string;
@@ -120,7 +121,7 @@ export async function startRunFlow(input: StartRunFlowInput): Promise<StartRunFl
       cwdRealpath: workspace.cwdRealpath,
       policyFingerprint: policy.policyFingerprint,
     });
-    if (catalogEntry?.agentId === 'claude' || catalogEntry?.agentId === 'kimi') {
+    if (catalogEntry && catalogEntry.agentId !== 'codex') {
       sessionId = catalogEntry.sessionId;
       resumeFrom = sessionId;
     } else if (catalogEntry?.agentId === 'codex') {
@@ -149,13 +150,14 @@ export async function startRunFlow(input: StartRunFlowInput): Promise<StartRunFl
         input.profileConfig.preferences.model,
       ),
       images:
-        input.capability.agentId === 'codex'
+        (input.capability.agentId === 'codex' || input.capability.agentId === 'agy')
           ? policy.attachments
               .filter((attachment) => attachment.kind === 'image' && attachment.decision === 'accepted')
               .map((attachment) => attachment.path)
               .filter((path): path is string => Boolean(path))
           : undefined,
       stopGraceMs: input.stopGraceMs,
+      interactiveToolApproval: input.interactiveToolApproval,
       observability: input.observability,
     });
   } catch (err) {
@@ -200,13 +202,10 @@ export function recordRunSessionEvent(input: RecordRunSessionEventInput): void {
     });
     return;
   }
-  if (input.capability.agentId === 'kimi' && input.event.sessionId) {
-    // kimi reports its session id at end-of-run (trailing system event), so
-    // only the catalog is written — the legacy per-scope store stays
-    // claude-only (its resume fallback is never consulted for kimi).
+  if ((input.capability.agentId === 'kimi' || input.capability.agentId === 'agy') && input.event.sessionId) {
     input.sessionCatalog?.upsertActive({
       scopeId: input.scopeId,
-      agentId: 'kimi',
+      agentId: input.capability.agentId,
       cwdRealpath: input.event.cwd ?? input.policy.cwdRealpath,
       policyFingerprint: input.policy.policyFingerprint,
       sessionId: input.event.sessionId,

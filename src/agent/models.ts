@@ -1,17 +1,17 @@
 import type { AgentKind } from '../config/profile-schema';
 
 /**
- * Sentinel selection meaning "don't pass `--model`; let the agent CLI /
- * account decide". Kept as a real option value (rather than empty string)
+ * Sentinel selection for the agent default. Kept as a real option value (rather than empty string)
  * because Feishu's `select_static` requires `initial_option` to match one of
  * the option `value`s exactly and rejects an empty string.
  */
 export const DEFAULT_MODEL = 'default';
+export const AGY_DEFAULT_MODEL = 'gemini-4-neon-high';
 
 export interface ModelOption {
   /**
    * Stored in `preferences.model` and forwarded to the agent's `--model`
-   * flag. `DEFAULT_MODEL` is special-cased to omit the flag entirely.
+   * flag or native model picker. AGY pins the bridge default to Neon High.
    */
   value: string;
   /** Human-facing label shown in the `/config` picker. */
@@ -57,6 +57,16 @@ const KIMI_MODELS: ModelOption[] = [
   { value: 'kimi-code/k3-256k', label: 'K3（256K 上下文）' },
 ];
 
+const AGY_MODELS: ModelOption[] = [
+  { value: DEFAULT_MODEL, label: 'Gemini 4 Neon High（默认）' },
+  { value: AGY_DEFAULT_MODEL, label: 'Gemini 4 Neon High' },
+  { value: 'gemini-4-neon-low', label: 'Gemini 4 Neon Low' },
+  { value: 'gemini-4-neon-medium', label: 'Gemini 4 Neon Medium' },
+  { value: 'gemini-4-neon-xhigh', label: 'Gemini 4 Neon Extra' },
+  { value: 'gemini-4-carbon-medium', label: 'Gemini 4 Carbon Medium' },
+  { value: 'gemini-4-hydrogen-medium', label: 'Gemini 4 Hydrogen Medium' },
+];
+
 /** The model picker options for a profile's agent kind. */
 export function supportedModels(agentKind: AgentKind): ModelOption[] {
   switch (agentKind) {
@@ -64,12 +74,14 @@ export function supportedModels(agentKind: AgentKind): ModelOption[] {
       return CODEX_MODELS;
     case 'kimi':
       return KIMI_MODELS;
+    case 'agy':
+      return AGY_MODELS;
     case 'claude':
       return CLAUDE_MODELS;
   }
 }
 
-/** True when the selection means "use the agent default" (no `--model`). */
+/** True when the selection means to use the agent default. */
 export function isDefaultModel(value: string | undefined): boolean {
   return !value || value === DEFAULT_MODEL;
 }
@@ -92,15 +104,16 @@ export function normalizeModelSelection(
 }
 
 /**
- * Resolve the concrete model string to hand the agent, or `undefined` to omit
- * the `--model` flag. Cross-agent / unknown values are treated as "default".
+ * Resolve the concrete model string. Undefined leaves the model to the CLI.
+ * AGY uses a pinned bridge default. Cross-agent values select the agent default.
  */
 export function resolveModelArg(
   agentKind: AgentKind,
   value: string | undefined,
 ): string | undefined {
   const normalized = normalizeModelSelection(agentKind, value);
-  return normalized === DEFAULT_MODEL ? undefined : normalized;
+  if (normalized !== DEFAULT_MODEL) return normalized;
+  return agentKind === 'agy' ? AGY_DEFAULT_MODEL : undefined;
 }
 
 /** Picker label for a stored value, for display in the saved-config card. */

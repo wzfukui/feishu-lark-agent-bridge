@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { claudeCapability, codexCapability } from '../../../src/agent/capability';
+import { agyCapability, claudeCapability, codexCapability } from '../../../src/agent/capability';
 import type { AccessMode } from '../../../src/config/permissions';
 import { createDefaultProfileConfig, type ProfileConfig } from '../../../src/config/profile-schema';
 import {
@@ -61,6 +61,15 @@ describe('run policy', () => {
       expect(result.permissionMode).toBe(permissionMode);
     },
   );
+
+  it.each(['read-only', 'workspace'] as const)('rejects AGY under %s before runtime start', (access) => {
+    const profileConfig = profile({
+      agentKind: 'agy',
+      permissions: { defaultAccess: access, maxAccess: access },
+    });
+    expect(evaluateRunPolicy(baseInput({ profileConfig, capability: agyCapability(profileConfig) })))
+      .toMatchObject({ ok: false, rejectReason: { code: 'agent-access-mode-unsupported' } });
+  });
 
   it('does not raise access above capability maxAccess', () => {
     const result = evaluateRunPolicy({
@@ -175,7 +184,7 @@ function baseInput(overrides: Partial<RunPolicyInput> = {}): RunPolicyInput {
 }
 
 function profile(options: {
-  agentKind?: 'claude' | 'codex';
+  agentKind?: ProfileConfig['agentKind'];
   permissions?: {
     defaultAccess: AccessMode;
     maxAccess: AccessMode;

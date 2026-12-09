@@ -45,7 +45,7 @@ export async function runMigrate(opts: MigrateOptions): Promise<void> {
   await migrateConfigShape(configPath);
   const agentKind =
     agentKindFromString(opts.agent) ??
-    (opts.profile === 'codex' ? 'codex' : opts.profile === 'kimi' ? 'kimi' : undefined);
+    (opts.profile === 'codex' ? 'codex' : opts.profile === 'kimi' ? 'kimi' : opts.profile === 'agy' ? 'agy' : undefined);
   const needsV2Migration = await hasLegacyProfileConfig(configPath);
   const result = await migrateProfileV2WithActiveBridgePrompt({
     rootDir: dirname(configPath),

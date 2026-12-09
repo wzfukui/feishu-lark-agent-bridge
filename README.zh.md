@@ -1,6 +1,6 @@
 # lark-channel-bridge
 
-把飞书 / Lark 消息和本地 Claude Code、Codex 或 Kimi Code CLI 打通的轻量 bot。用一条命令启动，扫码绑定 PersonalAgent 应用，然后在飞书里和本机编程助手对话，让它读图、处理文件、改代码。
+把飞书 / Lark 消息和本地 Claude Code、Codex、Kimi Code 或 Google Antigravity CLI 打通的轻量 bot。用一条命令启动，扫码绑定 PersonalAgent 应用，然后在飞书里和本机编程助手对话，让它读图、处理文件、改代码。
 
 [English README](./README.md)
 
@@ -8,7 +8,7 @@
 
 ## 主要功能
 
-- 在飞书私聊直接发消息，或在群里 `@bot`，把任务转给本机 Claude Code / Codex / Kimi Code CLI。
+- 在飞书私聊直接发消息，或在群里 `@bot`，把任务转给本机 Claude Code / Codex / Kimi Code / Google Antigravity CLI。
 - **流式卡片**：文本回复和工具调用实时更新在同一张卡片上。
 - **COT 过程消息**：可选先发一条过程消息展示 agent 的阶段性文本和工具调用，再单独发送最终答案。
 - **会话延续**：每个聊天、话题或文档评论有自己的会话，不会互相串。
@@ -24,6 +24,7 @@
   - Claude Code：`claude`，安装说明：https://docs.anthropic.com/en/docs/claude-code/quickstart
   - Codex CLI：`codex`，安装说明：https://developers.openai.com/codex/cli
   - Kimi Code：`kimi`，安装说明：https://www.kimi.com/code/docs/en/
+  - Google Antigravity CLI：`agy`，需要支持 ACP，见 [Google 安装说明](https://antigravity.google/docs/cli-getting-started/)
 - 一个飞书 / Lark PersonalAgent 应用。首次启动的扫码向导可以帮你创建并绑定。
 
 ## 安装
@@ -89,14 +90,15 @@ lark-channel-bridge unregister [--profile <name>]
 
 daemon 日志在 `~/.lark-channel/profiles/<profile>/logs/daemon/`。
 
-### 多 profile：分别运行 Claude、Codex 和 Kimi
+### 多 profile
 
-默认情况下，bridge 使用当前激活的 profile；可以通过 `profile use <name>` 切换。每个 profile 会维护独立的应用凭据、会话、工作目录和日志。只有在需要同时连接多个 PersonalAgent 应用，或分别运行 Claude、Codex 和 Kimi 时，才需要创建多个 profile：
+默认情况下，bridge 使用当前激活的 profile；可以通过 `profile use <name>` 切换。每个 profile 会维护独立的应用凭据、会话、工作目录和日志。只有在需要同时连接多个 PersonalAgent 应用，或将不同 agent 作为独立 bot 运行时，才需要创建多个 profile：
 
 ```bash
 lark-channel-bridge start --profile claude --agent claude
 lark-channel-bridge start --profile codex --agent codex
 lark-channel-bridge start --profile kimi --agent kimi
+lark-channel-bridge start --profile agy --agent agy
 ```
 
 例如只重启 Codex bot：
@@ -106,19 +108,48 @@ lark-channel-bridge restart --profile codex
 lark-channel-bridge status --profile codex
 ```
 
+### Google Antigravity
+
+Bridge 通过 Antigravity 的 Agent Client Protocol（ACP）接入，已用 AGY 1.5.27 验证。
+[Google ACP 文档](https://antigravity.google/docs/cli/acp/)
+
+1. 使用运行 bridge 的同一系统用户登录 AGY。通过 SSH 时可运行
+   `agy acp --login`，并在浏览器完成 Google 授权。
+2. 运行 `lark-channel-bridge run --profile agy --agent agy`。首次启动时，
+   打开终端给出的飞书授权链接，完成 PersonalAgent 机器人的创建或接入。
+3. 等待终端确认 profile 已上线。若组织要求发布审批，等应用发布后，
+   打开飞书机器人并发送一条私聊消息。
+
+如果后台服务找不到 `agy`，可用 `LARK_CHANNEL_AGY_BIN` 指定绝对路径。
+如需独立配置，可为 bridge 和对应的 profile 命令设置
+`LARK_CHANNEL_HOME="$HOME/.lark-channel-agy"`。
+
+默认使用 Gemini 4 Neon High（`gemini-4-neon-high`）。
+通过 `/config` 可选择账号支持的其他模型或推理级别。
+`/resume` 展示 bridge 在当前会话范围和工作区记录的历史。
+每轮原生图片附件总大小上限为 20 MiB。
+
+AGY profile 的 bridge 有效权限需要为 `full`，工具仍由本机 AGY 规则管理。
+AGY 在私聊或群聊中请求审批时，发起人可以在两分钟内点击「允许一次」或「拒绝」。
+缺少审批卡入口时，bridge 会拒绝这类请求。
+
+已通过真实飞书私聊验证收发，并从运行日志确认使用 Gemini 4 Neon High。
+原生图片、续聊和工具审批已用真实 AGY ACP 进程验证。
+飞书审批卡已通过模拟集成测试。
+
 ## 命令速查
 
 ### 宿主 CLI
 
 ```text
-lark-channel-bridge run [--profile <name>] [--agent claude|codex|kimi] [--workspace <path>] [-c <config>]
-lark-channel-bridge migrate [--profile <name>] [--agent claude|codex|kimi]
+lark-channel-bridge run [--profile <name>] [--agent claude|codex|kimi|agy] [--workspace <path>] [-c <config>]
+lark-channel-bridge migrate [--profile <name>] [--agent claude|codex|kimi|agy]
 lark-channel-bridge ps
 lark-channel-bridge kill <id|#>
 lark-channel-bridge --help
 ```
 
-`profile use <name>` 会切换后续默认启动使用的 profile。需要同时跑 Claude / Codex / Kimi 等多个 bot、连接多套 PersonalAgent 应用，或做脚本化部署时，再使用这些 profile 管理命令：
+`profile use <name>` 会切换后续默认启动使用的 profile。需要同时跑多个 agent bot、连接多套 PersonalAgent 应用，或做脚本化部署时，再使用这些 profile 管理命令：
 
 ```bash
 lark-channel-bridge profile create claude --agent claude
@@ -310,7 +341,7 @@ grep '"event":"enter"' ~/.lark-channel/profiles/<profile>/logs/bridge-$(date +%Y
 
 ## 常见问题
 
-**bot 没反应 / agent 不回复**：通常是本机 `claude`、`codex` 或 `kimi` CLI 没登录，或者当前会话指向了不存在的工作目录。发 `/status` 看当前状态；`/new` 重开会话往往就好。
+**bot 没反应 / agent 不回复**：通常是 profile 对应的本机 CLI 没登录，或者当前会话指向了不存在的工作目录。发 `/status` 看当前状态；`/new` 重开会话往往就好。
 
 **agent 子进程假死（卡片停在最后一帧不动）**：支持 idle 探活。agent 一段时间没输出就会被 SIGTERM kill，卡片末尾会标出自动终止原因。默认关闭。开启方式：`/config` 设全局值（分钟），或 `/timeout 10` 只对当前会话生效；`/timeout off` 关掉当前会话的探活；`/timeout default` 清掉会话覆盖，回退到全局设置。
 

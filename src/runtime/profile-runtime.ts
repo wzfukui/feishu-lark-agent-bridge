@@ -108,7 +108,7 @@ export async function resolveProfileRuntime(
   if (!profile && opts.allowBootstrap) {
     const detected = await detectInstalledAgents();
     if (detected.length === 0) {
-      throw new Error('no supported local agent found; install claude, codex or kimi first');
+      throw new Error('no supported local agent found; install claude, codex, kimi or agy first');
     }
     if (detected.length > 1) {
       const selected = await selectDetectedAgent(detected, opts.selectAgent);
@@ -395,7 +395,7 @@ function resolveBootstrapAgent(
   requestedAgent: AgentKind | undefined,
   profile: string | undefined,
 ): AgentKind | undefined {
-  return requestedAgent ?? (profile === 'codex' ? 'codex' : profile === 'kimi' ? 'kimi' : undefined);
+  return requestedAgent ?? (profile === 'codex' ? 'codex' : profile === 'kimi' ? 'kimi' : profile === 'agy' ? 'agy' : undefined);
 }
 
 async function hasLegacyConfig(configPath: string): Promise<boolean> {
@@ -568,7 +568,7 @@ function formatAmbiguousAgentSelectionError(
 ): string {
   const lines = detected.map((agent) => `  - ${agent.kind}: ${agent.binaryPath}`);
   return [
-    '检测到多个本地 agent，请使用 --agent <claude|codex|kimi> 指定要初始化哪一个。',
+    '检测到多个本地 agent，请使用 --agent <claude|codex|kimi|agy> 指定要初始化哪一个。',
     '已检测到：',
     ...lines,
   ].join('\n');
@@ -613,7 +613,12 @@ class UserCancelledError extends Error {
 }
 
 function displayAgentKind(kind: AgentKind): string {
-  return kind === 'claude' ? 'Claude Code' : kind === 'kimi' ? 'Kimi Code' : 'Codex CLI';
+  switch (kind) {
+    case 'claude': return 'Claude Code';
+    case 'codex': return 'Codex CLI';
+    case 'kimi': return 'Kimi Code';
+    case 'agy': return 'Google Antigravity';
+  }
 }
 
 async function maybeMigrateRootPlaintextSecret(
