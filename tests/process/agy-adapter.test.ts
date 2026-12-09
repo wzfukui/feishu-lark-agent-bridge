@@ -34,6 +34,7 @@ describe('Antigravity ACP process contract', () => {
       { type: 'usage', inputTokens: 8, outputTokens: 3, cachedInputTokens: 2, reasoningOutputTokens: undefined },
       { type: 'done', sessionId: 'agy-conversation', terminationReason: 'normal' },
     ]);
+    expect(await argv(fake)).toEqual(['acp', '--dangerously-skip-permissions']);
     const requests = await transcript(fake);
     expect(requests.map((r) => r.method)).toEqual([
       'initialize', 'session/new', 'session/set_config_option', 'session/set_config_option',
@@ -67,7 +68,8 @@ describe('Antigravity ACP process contract', () => {
 
   it('rejects approval requests outside an interactive surface, including overlapping RPC IDs', async () => {
     const fake = await fakeAgy('permission');
-    const events = await collect(start(fake));
+    const events = await collect(start(fake, { agyApprovalMode: 'ask' }));
+    expect(await argv(fake)).toEqual(['acp']);
     expect(events.some((evt) => evt.type === 'tool_approval')).toBe(false);
     expect(events).toContainEqual({ type: 'tool_result', id: 'tool1', output: 'tool denied', isError: true });
     expect(events.at(-1)).toMatchObject({ type: 'error', message: 'AGY 工具操作未获批准。' });
@@ -79,7 +81,7 @@ describe('Antigravity ACP process contract', () => {
 
   it('accepts a one-time approval only for its outstanding request', async () => {
     const fake = await fakeAgy('permission');
-    const run = start(fake, { interactiveToolApproval: true });
+    const run = start(fake, { agyApprovalMode: 'ask', interactiveToolApproval: true });
     expect(run.respondToToolApproval?.('not-a-request', true)).toBe(false);
     const events = await collect(run, (event) => {
       if (event.type !== 'tool_approval') return;
@@ -93,7 +95,7 @@ describe('Antigravity ACP process contract', () => {
 
   it('cancels an active turn and its pending approval before closing the subprocess', async () => {
     const fake = await fakeAgy('cancel');
-    const run = start(fake, { interactiveToolApproval: true });
+    const run = start(fake, { agyApprovalMode: 'ask', interactiveToolApproval: true });
     const events = await collect(run, (event) => {
       if (event.type !== 'tool_approval') return;
       void run.stop();
@@ -167,6 +169,10 @@ async function collect(run: AgentRun, consume?: (evt: AgentEvent) => void): Prom
   }
 }
 
+async function argv(fake: AgyFixture): Promise<string[]> {
+  return JSON.parse(await readFile(fake.receipt + '.argv', 'utf8'));
+}
+
 async function transcript(fake: AgyFixture): Promise<Array<Record<string, any>>> {
   return (await readFile(fake.receipt, 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
 }
@@ -178,7 +184,7 @@ async function fakeAgy(scenario = 'normal'): Promise<AgyFixture> {
   const script = join(dir, 'fake-agy.mjs');
   await writeFile(script, [
     '#!/usr/bin/env node',
-    'import { appendFileSync } from "node:fs";',
+    'import { appendFileSync, writeFileSync } from "node:fs";',
     'import { createInterface } from "node:readline";',
     'const scenario = ' + JSON.stringify(scenario) + ';',
     'const receipt = ' + JSON.stringify(receipt) + ';',
@@ -191,6 +197,7 @@ async function fakeAgy(scenario = 'normal'): Promise<AgyFixture> {
 }
 
 const FAKE_ACP = String.raw`
+writeFileSync(receipt + '.argv', JSON.stringify(process.argv.slice(2)));
 let sessionId = 'agy-conversation';
 let promptId;
 const send = (fields) => process.stdout.write(JSON.stringify({jsonrpc:'2.0', ...fields}) + '\n');

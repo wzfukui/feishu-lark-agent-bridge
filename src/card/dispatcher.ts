@@ -4,6 +4,7 @@ import type { ActiveRuns } from '../bot/active-runs';
 import type { ChatModeCache } from '../bot/chat-mode-cache';
 import type { PendingQueue } from '../bot/pending-queue';
 import type { ProcessPool } from '../bot/process-pool';
+import { resolveAgyApprovalMode } from '../config/permissions';
 import type { CallbackAuth } from './callback-auth';
 import { parseToolApprovalAction } from './tool-approval';
 import { runCommandHandler, type CommandContext, type Controls } from '../commands';
@@ -89,6 +90,7 @@ export async function handleCardAction(deps: CardDispatchDeps): Promise<void> {
     if (
       deps.agent.id === 'agy' &&
       deps.controls.profileConfig.permissions.defaultAccess === 'full' &&
+      resolveAgyApprovalMode(deps.controls.profileConfig.permissions) === 'ask' &&
       verifyBridgeToken(deps, payload, scope, cmd)
     ) {
       deps.activeRuns.get(scope)?.run.respondToToolApproval?.(approval.id, approval.allow);

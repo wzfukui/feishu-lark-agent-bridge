@@ -66,13 +66,19 @@ export class AgyAdapter implements AgentAdapter {
   run(opts: AgentRunOptions): AgentRun {
     if (!opts.cwd) throw new Error('cwd is required for AgyAdapter.run');
     if (opts.sandbox !== 'danger-full-access') throw new Error(AGY_FULL_ACCESS_REQUIRED);
-    const child = spawnProcess(this.binary, ['acp'], {
+    const bypassPermissions = opts.agyApprovalMode !== 'ask';
+    const args = bypassPermissions ? ['acp', '--dangerously-skip-permissions'] : ['acp'];
+    const child = spawnProcess(this.binary, args, {
       cwd: opts.cwd,
       env: mergeProcessEnv(process.env, buildLarkChannelEnv(this.larkChannel)),
       detached: process.platform !== 'win32',
       stdio: ['pipe', 'pipe', 'pipe'],
     }) as AcpChild;
-    return new AgyRun(child, { ...opts, cwd: opts.cwd }, buildBridgeSystemPrompt(this.botIdentity));
+    return new AgyRun(child, {
+      ...opts,
+      cwd: opts.cwd,
+      interactiveToolApproval: !bypassPermissions && opts.interactiveToolApproval,
+    }, buildBridgeSystemPrompt(this.botIdentity));
   }
 }
 

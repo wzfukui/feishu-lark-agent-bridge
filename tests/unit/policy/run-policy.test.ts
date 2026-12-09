@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { agyCapability, claudeCapability, codexCapability } from '../../../src/agent/capability';
-import type { AccessMode } from '../../../src/config/permissions';
+import type { PermissionConfig } from '../../../src/config/permissions';
 import { createDefaultProfileConfig, type ProfileConfig } from '../../../src/config/profile-schema';
 import {
   evaluateRunPolicy,
@@ -69,6 +69,26 @@ describe('run policy', () => {
     });
     expect(evaluateRunPolicy(baseInput({ profileConfig, capability: agyCapability(profileConfig) })))
       .toMatchObject({ ok: false, rejectReason: { code: 'agent-access-mode-unsupported' } });
+  });
+
+  it('defaults full AGY access to bypass and fences sessions when opting into ask', () => {
+    const bypassProfile = profile({ agentKind: 'agy' });
+    const askProfile = profile({
+      agentKind: 'agy',
+      permissions: { agy: { approvalMode: 'ask' } },
+    });
+    const evaluate = (profileConfig: ProfileConfig) =>
+      evaluateRunPolicy(baseInput({ profileConfig, capability: agyCapability(profileConfig) }));
+    const bypass = evaluate(bypassProfile);
+    const ask = evaluate(askProfile);
+    if (!bypass.ok || !ask.ok) throw new Error('expected full AGY policy to allow');
+    expect(bypass.agyApprovalMode).toBe('bypass');
+    expect(ask.agyApprovalMode).toBe('ask');
+    expect(bypass.policyFingerprint).not.toBe(ask.policyFingerprint);
+    expect(evaluateRunPolicy({
+      ...baseInput({ profileConfig: bypassProfile, capability: agyCapability(bypassProfile) }),
+      access: { ok: false, reason: 'denied-chat' },
+    })).toMatchObject({ ok: false, rejectReason: { code: 'access-denied' } });
   });
 
   it('does not raise access above capability maxAccess', () => {
@@ -185,10 +205,7 @@ function baseInput(overrides: Partial<RunPolicyInput> = {}): RunPolicyInput {
 
 function profile(options: {
   agentKind?: ProfileConfig['agentKind'];
-  permissions?: {
-    defaultAccess: AccessMode;
-    maxAccess: AccessMode;
-  };
+  permissions?: Partial<PermissionConfig>;
   attachments?: Partial<ProfileConfig['attachments']>;
 } = {}) {
   const cfg = createDefaultProfileConfig({

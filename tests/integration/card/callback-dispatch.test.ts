@@ -174,6 +174,7 @@ async function createHarness(
       agentKind: opts.agy ? 'agy' : 'claude',
       accounts: { app: { id: 'app-id', secret: 'secret', tenant: 'feishu' } },
       access: { allowedChats: ['oc_group'], ...(opts.agy ? { allowedUsers: ['ou_operator'] } : {}) },
+      ...(opts.agy ? { permissions: { agy: { approvalMode: 'ask' as const } } } : {}),
     }),
     botOwnerId: 'ou_owner',
     ownerRefreshState: 'ok',
@@ -185,6 +186,7 @@ async function createHarness(
       agentKind: opts.agy ? 'agy' : 'claude',
       accounts: { app: { id: 'app-id', secret: 'secret', tenant: 'feishu' } },
       access: { allowedChats: ['oc_group'], ...(opts.agy ? { allowedUsers: ['ou_operator'] } : {}) },
+      ...(opts.agy ? { permissions: { agy: { approvalMode: 'ask' as const } } } : {}),
     }),
     processId: 'proc-1',
   } satisfies Controls;

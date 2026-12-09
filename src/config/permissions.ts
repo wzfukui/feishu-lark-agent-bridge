@@ -2,11 +2,16 @@ export type AccessMode = 'read-only' | 'workspace' | 'full';
 export type CodexSandboxMode = 'read-only' | 'workspace-write' | 'danger-full-access';
 export type ClaudePermissionMode = 'default' | 'acceptEdits' | 'bypassPermissions' | 'plan';
 
+export type AgyApprovalMode = 'bypass' | 'ask';
+
 export interface PermissionConfig {
   defaultAccess: AccessMode;
   maxAccess: AccessMode;
   claude?: {
     permissionMode?: ClaudePermissionMode;
+  };
+  agy?: {
+    approvalMode?: AgyApprovalMode;
   };
 }
 
@@ -130,6 +135,10 @@ function accessToDefaultClaudePermissionMode(access: AccessMode): ClaudePermissi
   }
 }
 
+export function resolveAgyApprovalMode(permissions: PermissionConfig): AgyApprovalMode {
+  return permissions.agy?.approvalMode ?? 'bypass';
+}
+
 export function permissionsToLegacySandbox(permissions: PermissionConfig): {
   default: CodexSandboxMode;
   max: CodexSandboxMode;
@@ -163,6 +172,7 @@ function normalizeCanonicalPermissions(
   assertAccessPair(defaultAccess, maxAccess);
 
   const claude = normalizeClaudePermissions(input.claude);
+  const agy = normalizeAgyPermissions(input.agy);
   if (claude?.permissionMode) {
     assertClaudePermissionWithinAccess(claude.permissionMode, maxAccess);
   }
@@ -170,7 +180,19 @@ function normalizeCanonicalPermissions(
     defaultAccess,
     maxAccess,
     ...(claude ? { claude } : {}),
+    ...(agy ? { agy } : {}),
   };
+}
+
+function normalizeAgyPermissions(raw: unknown): PermissionConfig['agy'] {
+  if (raw === undefined) return undefined;
+  if (!isConfigObject(raw)) throw new Error('invalid permissions.agy config');
+  const { approvalMode } = raw;
+  if (approvalMode === undefined) return undefined;
+  if (approvalMode !== 'bypass' && approvalMode !== 'ask') {
+    throw new Error('permissions.agy.approvalMode must be bypass or ask');
+  }
+  return { approvalMode };
 }
 
 function defaultPermissions(): PermissionConfig {

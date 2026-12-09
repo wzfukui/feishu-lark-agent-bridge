@@ -105,6 +105,7 @@ export class RunExecutor {
       interactiveToolApproval: input.interactiveToolApproval,
       sandbox: input.policy.sandbox,
       permissionMode: input.policy.permissionMode,
+      ...(input.policy.agyApprovalMode ? { agyApprovalMode: input.policy.agyApprovalMode } : {}),
       stopGraceMs: input.stopGraceMs,
     };
     let run: AgentRun;
@@ -143,6 +144,7 @@ export class RunExecutor {
       ...dimensions,
       queueWaitMs,
       accessMode: input.policy.accessMode,
+      ...(input.policy.agyApprovalMode ? { agyApprovalMode: input.policy.agyApprovalMode } : {}),
       sandbox: input.policy.sandbox,
       permissionMode: input.policy.permissionMode,
     });

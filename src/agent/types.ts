@@ -1,5 +1,5 @@
 import type { AgentAvailability } from './preflight';
-import type { ClaudePermissionMode, CodexSandboxMode } from '../config/permissions';
+import type { AgyApprovalMode, ClaudePermissionMode, CodexSandboxMode } from '../config/permissions';
 
 export type { ClaudePermissionMode } from '../config/permissions';
 
@@ -39,6 +39,7 @@ export interface AgentRunOptions {
   images?: readonly string[];
   sandbox?: CodexSandboxMode;
   permissionMode?: ClaudePermissionMode;
+  agyApprovalMode?: AgyApprovalMode;
   interactiveToolApproval?: boolean;
   /**
    * Grace period (ms) between SIGTERM and SIGKILL when stop() is called on

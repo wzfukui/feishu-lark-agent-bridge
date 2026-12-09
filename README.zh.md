@@ -129,9 +129,11 @@ Bridge 通过 Antigravity 的 Agent Client Protocol（ACP）接入，已用 AGY 
 `/resume` 展示 bridge 在当前会话范围和工作区记录的历史。
 每轮原生图片附件总大小上限为 20 MiB。
 
-AGY profile 的 bridge 有效权限需要为 `full`，工具仍由本机 AGY 规则管理。
-AGY 在私聊或群聊中请求审批时，发起人可以在两分钟内点击「允许一次」或「拒绝」。
-缺少审批卡入口时，bridge 会拒绝这类请求。
+AGY profile 的 bridge 有效权限需要为 `full`。通过该 profile 飞书准入规则的请求，
+bridge 默认用 `--dangerously-skip-permissions` 启动 ACP，自动批准工具请求。
+如需逐次审批，把该 profile 的 `permissions.agy.approvalMode` 设为 `"ask"`。
+在 `ask` 模式下，私聊或群聊的发起人可以在两分钟内点击「允许一次」或「拒绝」。
+切换审批模式后，下次请求会按新策略开启新会话。
 
 已通过真实飞书私聊验证收发，并从运行日志确认使用 Gemini 4 Neon High。
 原生图片、续聊和工具审批已用真实 AGY ACP 进程验证。

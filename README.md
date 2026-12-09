@@ -132,10 +132,13 @@ choose another model or effort available to your account. The bridge stores
 conversation history for `/resume` and forwards native image attachments up to
 20 MiB in total per turn.
 
-AGY profiles require effective bridge access `full`. Antigravity applies its
-local tool rules. When it requests approval in a direct message or a group chat, the original
-requester can allow the operation once or reject it within two minutes. The
-bridge denies requests in contexts without an approval card.
+AGY profiles require effective bridge access `full`. The bridge starts ACP with
+`--dangerously-skip-permissions` by default for requests permitted by the
+profile's Feishu access rules. Set the profile's
+`permissions.agy.approvalMode` to `"ask"` to keep Antigravity's tool approval
+prompts. In ask mode, the requester can allow a tool once or reject it within
+two minutes in a direct message or group chat. Changing the approval mode
+starts a new conversation under the new policy.
 
 A live Feishu direct-message test confirmed that the bot received messages and
 replied using Gemini 4 Neon High. Native image input, session resume, and tool

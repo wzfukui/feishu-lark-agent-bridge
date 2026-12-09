@@ -393,6 +393,7 @@ describe('markdown stream startup failures', () => {
   it.each(['p2p', 'group'] as const)('bridges an AGY %s message through a signed approval to the same waiting turn', async (chatType) => {
     const h = await createHarness({ agentKind: 'agy', messageReply: 'text' });
     h.profileConfig.preferences.messageReplyMigrated = true;
+    h.profileConfig.permissions.agy = { approvalMode: 'ask' };
     h.channel.getChatMode = async () => chatType;
     h.profileConfig.access.allowedChats = ['oc_dm'];
     const approval = deferred<boolean>();
@@ -420,7 +421,7 @@ describe('markdown stream startup failures', () => {
     });
     await waitFor(() => h.channel.sent.length > 0);
     expect(run.mock.calls[0]?.[0]).toMatchObject({
-      interactiveToolApproval: true, model: 'gemini-4-neon-high',
+      agyApprovalMode: 'ask', interactiveToolApproval: true, model: 'gemini-4-neon-high',
     });
 
     const { card } = h.channel.sent[0]?.content as {

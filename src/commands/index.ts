@@ -43,7 +43,7 @@ import type {
 } from '../config/profile-schema';
 import { effectiveLarkCliIdentity } from '../config/profile-schema';
 import { resolveAppPaths } from '../config/app-paths';
-import { accessToClaudePermissionMode } from '../config/permissions';
+import { accessToClaudePermissionMode, resolveAgyApprovalMode } from '../config/permissions';
 import {
   canRunAdminCommand,
   canUseDm,
@@ -838,7 +838,7 @@ function runtimeAccessStatus(
     return {
       label: 'access',
       value: defaultAccess === 'full'
-        ? 'full · ACP'
+        ? `full · ACP (${resolveAgyApprovalMode(profileConfig.permissions)})`
         : defaultAccess + '/' + maxAccess + ' · AGY 仅支持 full',
     };
   }

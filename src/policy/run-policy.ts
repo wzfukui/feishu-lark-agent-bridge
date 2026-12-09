@@ -3,7 +3,9 @@ import {
   accessToClaudePermissionMode,
   accessToCodexSandbox,
   clampAccess,
+  resolveAgyApprovalMode,
   type AccessMode,
+  type AgyApprovalMode,
   type ClaudePermissionMode,
   type CodexSandboxMode,
 } from '../config/permissions';
@@ -65,6 +67,7 @@ export interface RunPolicyAllow {
   accessMode: AccessMode;
   sandbox: CodexSandboxMode;
   permissionMode: ClaudePermissionMode;
+  agyApprovalMode?: AgyApprovalMode;
   access: AccessDecision;
   attachments: AgentAttachment[];
   policyFingerprint: string;
@@ -113,6 +116,9 @@ export function evaluateRunPolicy(input: RunPolicyInput): RunPolicyResult {
   if (input.capability.agentId === 'agy' && accessMode !== 'full') {
     return reject('agent-access-mode-unsupported', AGY_FULL_ACCESS_REQUIRED);
   }
+  const agyApprovalMode = input.capability.agentId === 'agy'
+    ? resolveAgyApprovalMode(input.profileConfig.permissions)
+    : undefined;
   const sandbox = accessToCodexSandbox(accessMode);
   const permissionMode = accessToClaudePermissionMode(
     accessMode,
@@ -139,12 +145,14 @@ export function evaluateRunPolicy(input: RunPolicyInput): RunPolicyResult {
     accessMode,
     sandbox,
     permissionMode,
+    ...(agyApprovalMode ? { agyApprovalMode } : {}),
     access: input.access,
     attachments: input.attachments,
     expiresAt: input.now + (input.ttlMs ?? DEFAULT_TTL_MS),
     policyFingerprint: policyFingerprint({
       cwdRealpath: input.cwdRealpath,
       sandbox,
+      ...(agyApprovalMode === 'bypass' ? { agyBypassPermissions: true } : {}),
       accessPolicyDigest: accessDigest,
       resourceScopeDigest: resourceDigest,
       attachmentPolicyShapeDigest: attachmentDigest,
