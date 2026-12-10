@@ -19,6 +19,7 @@ export interface SessionCatalogIdentity {
 interface CatalogSessionRef {
   sessionId: string;
   updatedAt: number;
+  preview?: string;
 }
 
 export interface SessionCatalogEntry extends SessionCatalogIdentity {
@@ -112,7 +113,11 @@ export class SessionCatalog {
     if (!entry || identity.agentId !== 'agy' || !matchesIdentity(entry, identity) ||
         !entry.sessionId || !isValidAgentEntry(entry)) return [];
     return [
-      { sessionId: entry.sessionId, updatedAt: entry.updatedAt },
+      {
+        sessionId: entry.sessionId,
+        updatedAt: entry.updatedAt,
+        ...(entry.lastSummary ? { preview: entry.lastSummary } : {}),
+      },
       ...(entry.agyHistory ?? []).map((item) => ({ ...item })),
     ];
   }
@@ -120,8 +125,19 @@ export class SessionCatalog {
   upsertActive(input: UpsertSessionCatalogInput): SessionCatalogEntry {
     assertAgentIdentity(input);
     const key = sessionCatalogKey(input);
+    const existingList = input.agentId === 'agy' ? this.listAgySessions(input) : [];
+    const existingForSession = existingList.find((item) => item.sessionId === input.sessionId);
+    const existingEntry = this.data.get(key);
+    const effectiveSummary =
+      input.lastSummary ??
+      existingForSession?.preview ??
+      (existingEntry &&
+      ((existingEntry.sessionId && existingEntry.sessionId === input.sessionId) ||
+        (existingEntry.threadId && existingEntry.threadId === input.threadId))
+        ? existingEntry.lastSummary
+        : undefined);
     const history = input.agentId === 'agy'
-      ? this.listAgySessions(input).filter((item) => item.sessionId !== input.sessionId).slice(0, MAX_AGY_HISTORY)
+      ? existingList.filter((item) => item.sessionId !== input.sessionId).slice(0, MAX_AGY_HISTORY)
       : [];
     const entry: SessionCatalogEntry = {
       ...(history.length ? { agyHistory: history } : {}),
@@ -134,7 +150,7 @@ export class SessionCatalog {
       updatedAt: input.now ?? Date.now(),
       ...(input.sessionId ? { sessionId: input.sessionId } : {}),
       ...(input.threadId ? { threadId: input.threadId } : {}),
-      ...(input.lastSummary ? { lastSummary: input.lastSummary } : {}),
+      ...(effectiveSummary ? { lastSummary: effectiveSummary } : {}),
     };
     this.data.set(key, entry);
     this.schedulePersist();
@@ -277,7 +293,11 @@ function normalizeAgyHistory(items: unknown[], current: string | undefined): Cat
     if (typeof entry.sessionId !== 'string' || !entry.sessionId || seen.has(entry.sessionId) ||
         typeof entry.updatedAt !== 'number' || !Number.isFinite(entry.updatedAt)) continue;
     seen.add(entry.sessionId);
-    result.push({ sessionId: entry.sessionId, updatedAt: entry.updatedAt });
+    result.push({
+      sessionId: entry.sessionId,
+      updatedAt: entry.updatedAt,
+      ...(typeof entry.preview === 'string' && entry.preview.trim() ? { preview: entry.preview } : {}),
+    });
     if (result.length === MAX_AGY_HISTORY) break;
   }
   return result;

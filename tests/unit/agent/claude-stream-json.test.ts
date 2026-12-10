@@ -37,7 +37,15 @@ describe('Claude stream-json translator', () => {
     ]).toEqual([
       { type: 'text', delta: 'hello' },
       { type: 'thinking', delta: 'checking' },
-      { type: 'tool_use', id: 'tool-1', name: 'Bash', input: { command: 'pwd' } },
+      {
+        type: 'tool_use',
+        id: 'tool-1',
+        name: 'Bash',
+        input: { command: 'pwd' },
+        kind: 'exec',
+        summary: 'pwd',
+        detail: '**Command**\n```bash\npwd\n```',
+      },
     ]);
   });
 

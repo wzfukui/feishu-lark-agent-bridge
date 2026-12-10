@@ -1,4 +1,5 @@
-import type { AgentEvent } from '../agent/types';
+import { toolKindToCotIcon } from '../agent/tool-contract';
+import type { AgentEvent, ToolKind } from '../agent/types';
 import type { CotMessagesMode, TenantBrand } from '../config/schema';
 import { log } from '../core/logger';
 import { toolHeaderText } from '../card/tool-render';
@@ -270,7 +271,7 @@ export async function consumeCotEvents(
   let textMessageOpen = false;
   let textMessageIndex = 0;
   let textMessageId: string | undefined;
-  const toolBrief = new Map<string, { name: string; input: unknown }>();
+  const toolBrief = new Map<string, { name: string; input: unknown; kind?: ToolKind; summary?: string }>();
   const reasoningMessageId = `reasoning-${publisher.runId}`;
   const finalStepId = `step-process-${publisher.runId}`;
 
@@ -299,11 +300,18 @@ export async function consumeCotEvents(
         const toolCallId = evt.id;
         const detailed = opts.detail === 'detailed';
         const showSummary = opts.detail === 'brief' || detailed;
-        const title = showSummary ? cotBriefToolTitle(evt.name, evt.input, 'running') : '正在调用工具';
-        toolBrief.set(toolCallId, { name: evt.name, input: evt.input });
+        const title = showSummary
+          ? cotBriefToolTitle(evt.name, evt.input, 'running', evt.summary, evt.kind)
+          : '正在调用工具';
+        toolBrief.set(toolCallId, {
+          name: evt.name,
+          input: evt.input,
+          kind: evt.kind,
+          summary: evt.summary,
+        });
         publisher.enqueue('TOOL_CALL_START', {
           toolCallId,
-          icon: showSummary ? cotToolIcon(evt.name) : 'default',
+          icon: showSummary ? toolKindToCotIcon(evt.kind, evt.name) : 'default',
           title,
           toolCallName: showSummary ? evt.name : 'tool',
         });
@@ -326,7 +334,13 @@ export async function consumeCotEvents(
           content: detailed
             ? truncateCot(evt.output ?? '', COT_TOOL_OUTPUT_MAX)
             : brief
-              ? cotBriefToolTitle(brief.name, brief.input, evt.isError ? 'error' : 'done')
+              ? cotBriefToolTitle(
+                  brief.name,
+                  brief.input,
+                  evt.isError ? 'error' : 'done',
+                  brief.summary,
+                  brief.kind,
+                )
               : '工具调用已完成',
         });
         toolBrief.delete(evt.id);
@@ -404,20 +418,17 @@ export function cotBriefToolTitle(
   name: string,
   input: unknown,
   status: 'running' | 'done' | 'error' = 'running',
+  summary?: string,
+  kind?: ToolKind,
 ): string {
-  return toolHeaderText({ id: 'cot-tool', name, input, status }).replace(/\*\*/g, '');
-}
-
-function cotToolIcon(name: string): string {
-  const lower = String(name ?? '').toLowerCase();
-  if (lower.includes('search') || lower.includes('grep') || lower.includes('rg')) return 'search';
-  if (lower.includes('read')) return 'read';
-  if (lower.includes('write') || lower.includes('edit')) return 'write';
-  if (lower.includes('doc')) return 'doc';
-  if (lower.includes('calendar')) return 'calendar';
-  if (lower.includes('task')) return 'task';
-  if (lower.includes('command') || lower.includes('bash')) return 'bash';
-  return 'default';
+  return toolHeaderText({
+    id: 'cot-tool',
+    name,
+    input,
+    status,
+    ...(summary ? { summary } : {}),
+    ...(kind ? { kind } : {}),
+  }).replace(/\*\*/g, '');
 }
 
 function truncateCot(value: unknown, max: number): string {

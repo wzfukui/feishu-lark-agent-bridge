@@ -73,6 +73,7 @@ export interface RecordRunSessionEventInput {
   capability: AgentCapability;
   policy: RunPolicyAllow;
   event: AgentEvent;
+  summary?: string;
 }
 
 export async function startRunFlow(input: StartRunFlowInput): Promise<StartRunFlowResult> {
@@ -199,6 +200,7 @@ export function recordRunSessionEvent(input: RecordRunSessionEventInput): void {
       cwdRealpath,
       policyFingerprint: input.policy.policyFingerprint,
       sessionId: input.event.sessionId,
+      ...(input.summary ? { lastSummary: input.summary } : {}),
     });
     return;
   }
@@ -209,6 +211,7 @@ export function recordRunSessionEvent(input: RecordRunSessionEventInput): void {
       cwdRealpath: input.event.cwd ?? input.policy.cwdRealpath,
       policyFingerprint: input.policy.policyFingerprint,
       sessionId: input.event.sessionId,
+      ...(input.summary ? { lastSummary: input.summary } : {}),
     });
     return;
   }
@@ -219,6 +222,7 @@ export function recordRunSessionEvent(input: RecordRunSessionEventInput): void {
       cwdRealpath: input.policy.cwdRealpath,
       policyFingerprint: input.policy.policyFingerprint,
       threadId: input.event.threadId,
+      ...(input.summary ? { lastSummary: input.summary } : {}),
     });
   }
 }

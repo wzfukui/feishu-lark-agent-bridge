@@ -6,7 +6,7 @@ import { mergeProcessEnv, spawnProcess } from '../../platform/spawn';
 import { buildBridgeSystemPrompt } from '../bridge-system-prompt';
 import { AGY_FULL_ACCESS_REQUIRED } from '../capability';
 import { buildLarkChannelEnv, type LarkChannelEnvContext } from '../lark-channel-env';
-import { AGY_DEFAULT_MODEL, resolveModelArg } from '../models';
+import { resolveModelArg } from '../models';
 import { checkAgentAvailability, type AgentAvailability, type CheckAgentVersionInput } from '../preflight';
 import type { AgentAdapter, AgentBotIdentity, AgentEvent, AgentRun, AgentRunOptions } from '../types';
 import { AcpConnection, AcpError, objectValue, type AcpChild, type AcpObject } from './acp';
@@ -164,15 +164,24 @@ class AgyRun implements AgentRun {
         throw new Error('AGY 返回了不一致的会话标识。');
       }
       this.sessionId = id;
-      const model = parseModel(opts.model);
-      await this.configure('model', model.id);
-      await this.configure('thought_level', model.effort);
+      let activeModel = readSessionModel(response);
+      if (opts.model) {
+        const model = parseModel(opts.model);
+        await this.configure('model', model.id);
+        if (model.effort) await this.configure('thought_level', model.effort);
+        activeModel = model.effort ? `${model.id}-${model.effort}` : model.id;
+      }
       await this.configure('mode', 'default');
       this.checkStopped();
 
       this.livePrompt = true;
       const reply = this.acp.request('session/prompt', { sessionId: id, prompt: content });
-      this.output.push({ type: 'system', cwd: opts.cwd, sessionId: id, model: model.id + '-' + model.effort });
+      this.output.push({
+        type: 'system',
+        cwd: opts.cwd,
+        sessionId: id,
+        ...(activeModel ? { model: activeModel } : {}),
+      });
       const result = objectValue(await reply);
       this.livePrompt = false;
       if (result) {
@@ -293,11 +302,37 @@ class AgyRun implements AgentRun {
   }
 }
 
-function parseModel(value = AGY_DEFAULT_MODEL): { id: string; effort: string } {
-  if (resolveModelArg('agy', value) !== value) throw new Error('AGY 模型配置不受支持。');
-  const match = /^(gemini-4-[a-z]+)-(low|medium|high|xhigh)$/.exec(value);
-  if (!match?.[1] || !match[2]) throw new Error('AGY 模型配置不受支持。');
-  return { id: match[1], effort: match[2] };
+function parseModel(value: string): { id: string; effort?: string } {
+  const trimmed = value.trim();
+  if (!trimmed || resolveModelArg('agy', trimmed) !== trimmed) {
+    throw new Error('AGY 模型配置不受支持。');
+  }
+  const match = /^([a-z0-9][a-z0-9._:/-]*)-(low|medium|high|xhigh)$/.exec(trimmed);
+  if (match?.[1] && match[2]) {
+    return { id: match[1], effort: match[2] };
+  }
+  return { id: trimmed };
+}
+
+function readSessionModel(response: AcpObject | undefined): string | undefined {
+  const currentModelId = objectValue(response?.models)?.currentModelId;
+  if (typeof currentModelId === 'string' && currentModelId.trim()) {
+    return currentModelId.trim();
+  }
+  const options = Array.isArray(response?.configOptions) ? response.configOptions : [];
+  let baseModel: string | undefined;
+  let effort: string | undefined;
+  for (const entry of options) {
+    const option = objectValue(entry);
+    if (!option || typeof option.currentValue !== 'string' || !option.currentValue.trim()) continue;
+    if (option.id === 'model' || option.category === 'model') {
+      baseModel = option.currentValue.trim();
+    } else if (option.id === 'thought_level' || option.category === 'thought_level') {
+      effort = option.currentValue.trim();
+    }
+  }
+  if (!baseModel) return undefined;
+  return effort ? `${baseModel}-${effort}` : baseModel;
 }
 
 function optionId(options: unknown[], kind: string): string | undefined {

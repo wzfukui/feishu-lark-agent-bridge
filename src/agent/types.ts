@@ -1,14 +1,24 @@
 import type { AgentAvailability } from './preflight';
+import type { ToolKind } from './tool-contract';
 import type { AgyApprovalMode, ClaudePermissionMode, CodexSandboxMode } from '../config/permissions';
 
 export type { ClaudePermissionMode } from '../config/permissions';
+export type { ToolKind } from './tool-contract';
 
 export type AgentEvent =
   | { type: 'system'; sessionId?: string; threadId?: string; cwd?: string; model?: string }
   | { type: 'text'; delta: string }
   | { type: 'final_text'; content: string }
   | { type: 'thinking'; delta: string }
-  | { type: 'tool_use'; id: string; name: string; input: unknown }
+  | {
+      type: 'tool_use';
+      id: string;
+      name: string;
+      input: unknown;
+      kind?: ToolKind;
+      summary?: string;
+      detail?: string;
+    }
   | { type: 'tool_result'; id: string; output: string; isError: boolean }
   | { type: 'tool_approval'; id: string; description: string }
   | {

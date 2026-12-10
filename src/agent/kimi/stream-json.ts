@@ -1,3 +1,4 @@
+import { createToolUseEvent } from '../tool-contract';
 import type { AgentEvent } from '../types';
 import { log } from '../../core/logger';
 
@@ -113,7 +114,7 @@ export class KimiStreamTranslator {
         const fn = recordValue(call.function);
         const name = fn ? stringValue(fn.name) : undefined;
         if (!id || !name) continue;
-        events.push({ type: 'tool_use', id, name, input: parseToolInput(fn?.arguments) });
+        events.push(createToolUseEvent(id, name, parseToolInput(fn?.arguments)));
       }
     }
     return events;

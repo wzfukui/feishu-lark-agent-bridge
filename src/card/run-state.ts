@@ -1,4 +1,4 @@
-import type { AgentEvent } from '../agent/types';
+import type { AgentEvent, ToolKind } from '../agent/types';
 
 export type ToolStatus = 'running' | 'done' | 'error';
 
@@ -8,6 +8,9 @@ export interface ToolEntry {
   input: unknown;
   status: ToolStatus;
   output?: string;
+  kind?: ToolKind;
+  summary?: string;
+  detail?: string;
 }
 
 export type Block =
@@ -80,6 +83,9 @@ export function reduce(state: RunState, evt: AgentEvent): RunState {
         name: evt.name,
         input: evt.input,
         status: 'running',
+        ...(evt.kind ? { kind: evt.kind } : {}),
+        ...(evt.summary ? { summary: evt.summary } : {}),
+        ...(evt.detail ? { detail: evt.detail } : {}),
       };
       return {
         ...state,

@@ -24,6 +24,9 @@ describe('Codex JSONL translator', () => {
         id: 'cmd-1',
         name: 'command_execution',
         input: { command: 'pwd' },
+        kind: 'exec',
+        summary: 'pwd',
+        detail: '**Command**\n```bash\npwd\n```',
       },
     ]);
     expect(
@@ -134,6 +137,9 @@ describe('Codex JSONL translator', () => {
         id: 'cmd-after-progress',
         name: 'command_execution',
         input: { command: 'pwd' },
+        kind: 'exec',
+        summary: 'pwd',
+        detail: '**Command**\n```bash\npwd\n```',
       },
     ]);
     expect(t.translate({ type: 'agent_message', message: 'final answer' })).toEqual([]);

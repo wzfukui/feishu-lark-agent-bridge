@@ -38,7 +38,15 @@ describe('Kimi stream-json translator', () => {
         ],
       }),
     ).toEqual([
-      { type: 'tool_use', id: 'tool_1', name: 'Bash', input: { command: 'ls' } },
+      {
+        type: 'tool_use',
+        id: 'tool_1',
+        name: 'Bash',
+        input: { command: 'ls' },
+        kind: 'exec',
+        summary: 'ls',
+        detail: '**Command**\n```bash\nls\n```',
+      },
     ]);
   });
 
@@ -56,7 +64,7 @@ describe('Kimi stream-json translator', () => {
         ],
       }),
     ).toEqual([
-      { type: 'tool_use', id: 'tool_1', name: 'Read', input: '{not json' },
+      { type: 'tool_use', id: 'tool_1', name: 'Read', input: '{not json', kind: 'read' },
     ]);
   });
 

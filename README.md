@@ -127,10 +127,7 @@ the service's PATH. For an isolated configuration, set
 `LARK_CHANNEL_HOME="$HOME/.lark-channel-agy"` when running the bridge and its
 profile commands.
 
-The default is Gemini 4 Neon High (`gemini-4-neon-high`). Use `/config` to
-choose another model or effort available to your account. The bridge stores
-conversation history for `/resume` and forwards native image attachments up to
-20 MiB in total per turn.
+When no model override is configured, AGY follows your local `agy` system default (matching Claude, Codex, and Kimi). Use `/config` to explicitly choose another model or effort available to your account. The bridge stores conversation history with prompt previews for `/resume`, normalizes tool call details across markdown/card/COT views via the shared tool contract, and forwards native image attachments up to 20 MiB in total per turn.
 
 AGY profiles require effective bridge access `full`. The bridge starts ACP with
 `--dangerously-skip-permissions` by default for requests permitted by the

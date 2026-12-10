@@ -1,3 +1,4 @@
+import { createToolUseEvent } from '../tool-contract';
 import type { AgentEvent } from '../types';
 
 interface ContentBlock {
@@ -48,7 +49,7 @@ export function* translateEvent(raw: unknown): Generator<AgentEvent> {
       } else if (block.type === 'thinking' && typeof block.thinking === 'string' && block.thinking) {
         yield { type: 'thinking', delta: block.thinking };
       } else if (block.type === 'tool_use' && block.id && block.name) {
-        yield { type: 'tool_use', id: block.id, name: block.name, input: block.input };
+        yield createToolUseEvent(block.id, block.name, block.input);
       }
     }
     return;

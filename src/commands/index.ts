@@ -601,7 +601,7 @@ async function handleResume(args: string, ctx: CommandContext): Promise<void> {
     const entries = catalog && identity
       ? catalog.listAgySessions(identity).slice(0, limit).map((item) => ({
         sessionId: issueResumeCandidate(identity, { sessionId: item.sessionId }, catalog),
-        preview: 'Antigravity 会话',
+        preview: item.preview || 'Antigravity 会话',
         relTime: formatRelTime(item.updatedAt),
         detail: '已由 bridge 记录',
         current: catalog.activeFor(identity)?.sessionId === item.sessionId,

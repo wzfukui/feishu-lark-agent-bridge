@@ -1022,6 +1022,7 @@ async function runAgentBatch(deps: RunBatchDeps): Promise<void> {
   } else {
     log.info('session', 'fresh', { cwd });
   }
+  const sessionPreview = !flow.resumeFrom ? summarizeSessionPreview(batch) : undefined;
   const recordSession = (evt: AgentEvent): void => {
     recordRunSessionEvent({
       scopeId: scope,
@@ -1030,6 +1031,7 @@ async function runAgentBatch(deps: RunBatchDeps): Promise<void> {
       capability,
       policy: flow.policy,
       event: evt,
+      ...(sessionPreview ? { summary: sessionPreview } : {}),
     });
     if (evt.type === 'system' && evt.sessionId) {
       log.info('session', 'set', { sessionId: evt.sessionId });
@@ -1780,6 +1782,15 @@ async function runFallbackReply(
   } catch (err) {
     log.fail('stream', err, { mode, step: 'fallback' });
   }
+}
+
+function summarizeSessionPreview(batch: NormalizedMessage[]): string | undefined {
+  const joined = batch
+    .map((m) => (m.content ?? '').replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .join(' ');
+  if (!joined) return undefined;
+  return joined.length > 60 ? `${joined.slice(0, 60)}…` : joined;
 }
 
 function scheduleWorkingReactionCleanup(

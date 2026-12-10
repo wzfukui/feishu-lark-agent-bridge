@@ -1,3 +1,4 @@
+import { createToolUseEvent } from '../tool-contract';
 import type { AgentEvent } from '../types';
 import { objectValue, type AcpObject } from './acp';
 
@@ -53,7 +54,18 @@ export class AgyEvents {
       const name = [update.name, update.title, update.kind].find(
         (value): value is string => typeof value === 'string' && value.length > 0,
       ) ?? 'AGY tool';
-      events.push({ type: 'tool_use', id, name, input: update.rawInput ?? update.locations ?? {} });
+      const locations = Array.isArray(update.locations)
+        ? update.locations
+            .map((entry) => objectValue(entry))
+            .filter((entry): entry is AcpObject => Boolean(entry))
+        : undefined;
+      events.push(
+        createToolUseEvent(id, name, update.rawInput ?? update.locations ?? {}, {
+          title: typeof update.title === 'string' ? update.title : undefined,
+          kind: typeof update.kind === 'string' ? update.kind : undefined,
+          locations,
+        }),
+      );
     }
     if (isFinal) {
       this.finishedTools.add(id);

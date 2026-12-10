@@ -58,13 +58,17 @@ const KIMI_MODELS: ModelOption[] = [
 ];
 
 const AGY_MODELS: ModelOption[] = [
-  { value: DEFAULT_MODEL, label: 'Gemini 4 Neon High（默认）' },
+  { value: DEFAULT_MODEL, label: '跟随默认（不指定）' },
   { value: AGY_DEFAULT_MODEL, label: 'Gemini 4 Neon High' },
-  { value: 'gemini-4-neon-low', label: 'Gemini 4 Neon Low' },
-  { value: 'gemini-4-neon-medium', label: 'Gemini 4 Neon Medium' },
   { value: 'gemini-4-neon-xhigh', label: 'Gemini 4 Neon Extra' },
+  { value: 'gemini-4-neon-medium', label: 'Gemini 4 Neon Medium' },
+  { value: 'gemini-4-neon-low', label: 'Gemini 4 Neon Low' },
+  { value: 'gemini-4-carbon-high', label: 'Gemini 4 Carbon High' },
   { value: 'gemini-4-carbon-medium', label: 'Gemini 4 Carbon Medium' },
+  { value: 'gemini-4-hydrogen-high', label: 'Gemini 4 Hydrogen High' },
   { value: 'gemini-4-hydrogen-medium', label: 'Gemini 4 Hydrogen Medium' },
+  { value: 'claude-opus-5-5-high', label: 'Claude Opus 5.5 High' },
+  { value: 'claude-sonnet-5-5-high', label: 'Claude Sonnet 5.5 High' },
 ];
 
 /** The model picker options for a profile's agent kind. */
@@ -104,16 +108,15 @@ export function normalizeModelSelection(
 }
 
 /**
- * Resolve the concrete model string. Undefined leaves the model to the CLI.
- * AGY uses a pinned bridge default. Cross-agent values select the agent default.
+ * Resolve the concrete model string. Undefined leaves the model to the CLI's
+ * own system default. Cross-agent values fall back to the agent default.
  */
 export function resolveModelArg(
   agentKind: AgentKind,
   value: string | undefined,
 ): string | undefined {
   const normalized = normalizeModelSelection(agentKind, value);
-  if (normalized !== DEFAULT_MODEL) return normalized;
-  return agentKind === 'agy' ? AGY_DEFAULT_MODEL : undefined;
+  return normalized !== DEFAULT_MODEL ? normalized : undefined;
 }
 
 /** Picker label for a stored value, for display in the saved-config card. */

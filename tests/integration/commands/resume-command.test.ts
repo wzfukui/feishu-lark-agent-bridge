@@ -137,18 +137,21 @@ describe('agent-aware resume commands', () => {
     expect(lastMarkdown(h.channel)).toContain('已完成');
   });
 
-  it('offers only bridge-owned Antigravity history and requires a one-time scoped selection', async () => {
+  it('offers only bridge-owned Antigravity history with saved previews and requires a one-time scoped selection', async () => {
     const h = await createHarness('agy');
-    h.catalog.upsertActive({ ...h.identity, sessionId: 'agy-before-new', now: 1000 });
+    h.catalog.upsertActive({ ...h.identity, sessionId: 'agy-before-new', lastSummary: '修仙空间第19-25集修订', now: 1000 });
     await h.run('/new');
-    h.catalog.upsertActive({ ...h.identity, sessionId: 'agy-current', now: 2000 });
+    h.catalog.upsertActive({ ...h.identity, sessionId: 'agy-current', lastSummary: '极道大小姐第1-5集重出', now: 2000 });
     h.catalog.upsertActive({ ...h.identity, policyFingerprint: 'other-policy', sessionId: 'other-owner', now: 3000 });
     await h.catalog.flush();
     await h.catalog.load();
 
     await h.run('/resume');
     const card = lastContent(h.channel);
-    expect(JSON.stringify(card)).not.toMatch(/agy-before-new|agy-current|other-owner/);
+    const rendered = JSON.stringify(card);
+    expect(rendered).not.toMatch(/agy-before-new|agy-current|other-owner/);
+    expect(rendered).toContain('极道大小姐第1-5集重出');
+    expect(rendered).toContain('修仙空间第19-25集修订');
     const nonces = resumeArgsFromCard(card);
     expect(nonces).toHaveLength(2);
 

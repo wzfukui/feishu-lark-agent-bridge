@@ -20,7 +20,7 @@ afterEach(async () => {
 });
 
 describe('Antigravity ACP process contract', () => {
-  it('pins Neon High, appends the bridge instructions, transfers images and streams one terminal event', async () => {
+  it('follows the native AGY system default model when unset, appends bridge instructions, transfers images and streams one terminal event', async () => {
     const fake = await fakeAgy();
     const image = join(fake.dir, 'pixel.png');
     await writeFile(image, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j/c0AAAAASUVORK5CYII=', 'base64'));
@@ -37,15 +37,12 @@ describe('Antigravity ACP process contract', () => {
     expect(await argv(fake)).toEqual(['acp', '--dangerously-skip-permissions']);
     const requests = await transcript(fake);
     expect(requests.map((r) => r.method)).toEqual([
-      'initialize', 'session/new', 'session/set_config_option', 'session/set_config_option',
-      'session/set_config_option', 'session/prompt', 'session/close',
+      'initialize', 'session/new', 'session/set_config_option', 'session/prompt', 'session/close',
     ]);
     expect(requests[0]?.params?.clientCapabilities).toEqual({});
     expect(requests[1]?.params?._meta.antigravity.systemPrompt.append).toContain('ou_own_bot');
-    expect(requests.slice(2, 5).map((r) => [r.params?.configId, r.params?.value])).toEqual([
-      ['model', 'gemini-4-neon'], ['thought_level', 'high'], ['mode', 'default'],
-    ]);
-    expect(requests[5]?.params?.prompt).toEqual([
+    expect(requests[2]?.params).toEqual({ sessionId: 'agy-conversation', configId: 'mode', value: 'default' });
+    expect(requests[3]?.params?.prompt).toEqual([
       { type: 'text', text: 'quoted "text"; 中文' },
       { type: 'image', mimeType: 'image/png', data: (await readFile(image)).toString('base64') },
     ]);
@@ -128,7 +125,7 @@ describe('Antigravity ACP process contract', () => {
 
   it('does not run the prompt if the selected model was not applied', async () => {
     const fake = await fakeAgy('bad-config');
-    const events = await collect(start(fake));
+    const events = await collect(start(fake, { model: 'gemini-4-neon-high' }));
     expect(events).toEqual([
       { type: 'error', message: expect.stringContaining('未接受所选模型'), terminationReason: 'failed' },
     ]);
@@ -217,8 +214,8 @@ createInterface({input:process.stdin, crlfDelay:Infinity}).on('line', (line) => 
     case 'session/resume':
       sessionId = params.sessionId;
       text('replay from disk');
-      return result(id, {sessionId});
-    case 'session/new': return result(id, {sessionId});
+      return result(id, {sessionId, models:{currentModelId:'gemini-4-neon-high'}});
+    case 'session/new': return result(id, {sessionId, models:{currentModelId:'gemini-4-neon-high'}});
     case 'session/set_config_option':
       return result(id, {configOptions:[{
         id:params.configId, currentValue:scenario === 'bad-config' ? 'unexpected' : params.value

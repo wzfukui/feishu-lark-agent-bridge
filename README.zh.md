@@ -124,9 +124,9 @@ Bridge 通过 Antigravity 的 Agent Client Protocol（ACP）接入，已用 AGY 
 如需独立配置，可为 bridge 和对应的 profile 命令设置
 `LARK_CHANNEL_HOME="$HOME/.lark-channel-agy"`。
 
-默认使用 Gemini 4 Neon High（`gemini-4-neon-high`）。
-通过 `/config` 可选择账号支持的其他模型或推理级别。
-`/resume` 展示 bridge 在当前会话范围和工作区记录的历史。
+未在 `/config` 指定模型时，AGY 与 Claude / Codex / Kimi 一致，直接跟随本机 `agy` 的系统默认模型；也可通过 `/config` 显式选择账号支持的其他模型或推理级别。
+`/resume` 展示 bridge 在当前会话范围和工作区记录的历史（含首句预览）。
+所有 agent（Claude / Codex / Kimi / AGY）通过统一工具契约在 markdown、卡片和 COT 视图中展示命令、路径与步骤详情。
 每轮原生图片附件总大小上限为 20 MiB。
 
 AGY profile 的 bridge 有效权限需要为 `full`。通过该 profile 飞书准入规则的请求，

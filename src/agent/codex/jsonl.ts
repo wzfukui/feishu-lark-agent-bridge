@@ -1,3 +1,4 @@
+import { createToolUseEvent } from '../tool-contract';
 import type { AgentEvent } from '../types';
 import { log } from '../../core/logger';
 
@@ -106,14 +107,9 @@ export class CodexJsonlTranslator {
     }
     this.startedItems.add(id);
     return [
-      {
-        type: 'tool_use',
-        id,
-        name: 'command_execution',
-        input: {
-          command: stringValue(item.command) ?? '',
-        },
-      },
+      createToolUseEvent(id, 'command_execution', {
+        command: stringValue(item.command) ?? '',
+      }),
     ];
   }
 

@@ -46,7 +46,7 @@ describe('agent model catalog', () => {
     expect(normalizeModelSelection('kimi', 'gpt-5-codex')).toBe(DEFAULT_MODEL);
   });
 
-  it('resolves the --model argument, omitting it for the default', () => {
+  it('resolves the --model argument, omitting it for the default across all agents', () => {
     expect(resolveModelArg('claude', 'claude-sonnet-5')).toBe('claude-sonnet-5');
     expect(resolveModelArg('claude', DEFAULT_MODEL)).toBeUndefined();
     expect(resolveModelArg('claude', undefined)).toBeUndefined();
@@ -55,6 +55,11 @@ describe('agent model catalog', () => {
     expect(resolveModelArg('kimi', 'kimi-code/kimi-for-coding')).toBe('kimi-code/kimi-for-coding');
     expect(resolveModelArg('kimi', DEFAULT_MODEL)).toBeUndefined();
     expect(resolveModelArg('kimi', 'claude-opus-4-8')).toBeUndefined();
+    expect(resolveModelArg('agy', 'gemini-4-neon-high')).toBe('gemini-4-neon-high');
+    expect(resolveModelArg('agy', 'claude-opus-5-5-high')).toBe('claude-opus-5-5-high');
+    expect(resolveModelArg('agy', DEFAULT_MODEL)).toBeUndefined();
+    expect(resolveModelArg('agy', undefined)).toBeUndefined();
+    expect(resolveModelArg('agy', 'gpt-5-codex')).toBeUndefined();
   });
 
   it('labels a stored value using the picker option text', () => {
@@ -62,5 +67,7 @@ describe('agent model catalog', () => {
     expect(modelLabel('claude', DEFAULT_MODEL)).toContain('跟随默认');
     expect(modelLabel('kimi', 'kimi-code/k3')).toBe('K3');
     expect(modelLabel('kimi', 'claude-opus-4-8')).toContain('跟随默认');
+    expect(modelLabel('agy', DEFAULT_MODEL)).toContain('跟随默认');
+    expect(modelLabel('agy', 'gemini-4-neon-high')).toBe('Gemini 4 Neon High');
   });
 });
