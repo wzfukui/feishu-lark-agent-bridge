@@ -138,6 +138,54 @@ describe('signed card callback dispatch', () => {
     expect(activeRun.stopped).toBe(false);
     expect(h.pending.cancel('oc_group')).toHaveLength(0);
   });
+
+  it('denies non-admin clicks on admin status/help buttons while allowing progress', async () => {
+    const h = await createHarness();
+    const restartSpy = vi.spyOn(h.controls, 'restart');
+
+    for (const cmd of ['config', 'ps', 'reconnect', 'ws.list']) {
+      await h.dispatch({ cmd });
+    }
+    expect(h.channel.sent).toEqual([]);
+    expect(restartSpy).not.toHaveBeenCalled();
+
+    await h.dispatch({ cmd: 'progress' });
+    expect(h.channel.sent).toHaveLength(1);
+    expect(JSON.stringify(h.channel.sent[0]?.content)).toContain('当前会话没有正在执行的任务');
+  });
+
+  it('opens config form from status/help button for admins without recalling the carrier card', async () => {
+    const h = await createHarness();
+    const recallMessage = vi.fn(async () => {});
+    Object.assign(h.channel, { recallMessage });
+
+    await h.dispatch({ cmd: 'config' }, undefined, 'ou_owner');
+
+    expect(recallMessage).not.toHaveBeenCalled();
+    expect(h.channel.sent).toHaveLength(1);
+    expect(h.channel.sent[0]?.options).toMatchObject({ replyTo: 'om_card' });
+  });
+
+  it('scopes topic-group stop button to the carrier topic without affecting other topics', async () => {
+    const h = await createHarness({ chatMode: 'topic' });
+    h.channel.rawThreadIds.set('om_card', 'th_topic_1');
+    const run1 = h.agent.run({ runId: 'run-1', prompt: 't1' }) as FakeAgentRun;
+    const run2 = h.agent.run({ runId: 'run-2', prompt: 't2' }) as FakeAgentRun;
+    h.activeRuns.register('oc_group:th_topic_1', run1);
+    h.activeRuns.register('oc_group:th_topic_2', run2);
+    h.pending.block('oc_group:th_topic_1');
+    h.pending.push('oc_group:th_topic_1', { messageId: 'om_q1', content: 'q1' } as never);
+    h.pending.block('oc_group:th_topic_2');
+    h.pending.push('oc_group:th_topic_2', { messageId: 'om_q2', content: 'q2' } as never);
+
+    await h.dispatch({ cmd: 'stop' });
+
+    expect(run1.stopped).toBe(true);
+    expect(run2.stopped).toBe(false);
+    expect(h.pending.size('oc_group:th_topic_1')).toBe(0);
+    expect(h.pending.size('oc_group:th_topic_2')).toBe(1);
+    expect(JSON.stringify(h.channel.sent.at(-1)?.content)).toContain('并取消了 1 条排队消息');
+  });
 });
 
 type Harness = {
@@ -150,7 +198,11 @@ type Harness = {
   controls: Controls;
   pending: PendingQueue;
   auth: CallbackAuth;
-  dispatch(value: Record<string, unknown>, formValue?: Record<string, unknown>): Promise<void>;
+  dispatch(
+    value: Record<string, unknown>,
+    formValue?: Record<string, unknown>,
+    operatorOpenId?: string,
+  ): Promise<void>;
   token(
     action: string,
     overrides?: { operatorOpenId?: string; nonce?: string; scope?: string },
@@ -228,10 +280,10 @@ async function createHarness(
         ttlMs: 60_000,
       });
     },
-    dispatch: (value, formValue) =>
+    dispatch: (value, formValue, operatorOpenId) =>
       handleCardAction({
         channel: channel as unknown as Parameters<typeof handleCardAction>[0]['channel'],
-        evt: cardEvent(value, formValue),
+        evt: cardEvent(value, formValue, operatorOpenId),
         sessions,
         workspaces,
         activeRuns,
@@ -248,14 +300,15 @@ async function createHarness(
 function cardEvent(
   value: Record<string, unknown>,
   formValue?: Record<string, unknown>,
+  operatorOpenId = 'ou_operator',
 ): CardActionEvent {
   return {
     action: { value },
     chatId: 'oc_group',
     messageId: 'om_card',
     operator: {
-      openId: 'ou_operator',
-      name: 'Operator',
+      openId: operatorOpenId,
+      name: operatorOpenId === 'ou_owner' ? 'Owner' : 'Operator',
     },
     raw: formValue ? { action: { form_value: formValue } } : undefined,
   } as unknown as CardActionEvent;

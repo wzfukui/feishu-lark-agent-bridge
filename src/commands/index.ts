@@ -1894,7 +1894,9 @@ async function showConfigForm(ctx: CommandContext): Promise<void> {
     knownChats: ctx.controls.knownChats ?? [],
     ...(consoleUrl ? { consoleUrl } : {}),
   });
-  if (ctx.fromCardAction) await recallMessage(ctx, ctx.msg.messageId);
+  // Do not recall `ctx.msg.messageId` here: `/config` can be opened from a
+  // button on `/status` or `/help`, and recalling the carrier card would both
+  // destroy that card and make `replyTo: ctx.msg.messageId` fail on Feishu.
   await sendManagedCard(ctx.channel, ctx.msg.chatId, card, commandReplyOptions(ctx));
 }
 

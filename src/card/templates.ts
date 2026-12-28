@@ -131,6 +131,7 @@ export function statusCard(info: StatusInfo): object {
     `🚦 **queue**: ${queueLine}`,
     `👤 **owner API**: ${escapeMd(info.ownerState)}`,
   ];
+  const canStop = info.activeRun || (info.queuedMessages !== undefined && info.queuedMessages > 0);
   return shell('📊 当前状态', [
     divMd(lines.join('\n')),
     HR,
@@ -139,6 +140,14 @@ export function statusCard(info: StatusInfo): object {
       { text: '🔁 恢复会话', value: { cmd: 'resume' } },
       { text: '📂 工作目录', value: { cmd: 'ws.list' } },
       { text: '💡 帮助', value: { cmd: 'help' } },
+    ]),
+    actions([
+      { text: '📈 进展', value: { cmd: 'progress' } },
+      { text: '⚙️ 配置', value: { cmd: 'config' } },
+      { text: '🖥️ Bot列表', value: { cmd: 'ps' } },
+      canStop
+        ? { text: '⏹ 停止', value: { cmd: 'stop' }, style: 'danger' }
+        : { text: '🔄 重连', value: { cmd: 'reconnect' } },
     ]),
   ]);
 }
@@ -223,6 +232,12 @@ export function helpCard(agentName = 'Agent'): object {
       { text: '🔁 恢复会话', value: { cmd: 'resume' } },
       { text: '📂 工作目录', value: { cmd: 'ws.list' } },
       { text: '🆕 新会话', value: { cmd: 'new' } },
+    ]),
+    actions([
+      { text: '📈 进展', value: { cmd: 'progress' } },
+      { text: '⚙️ 配置', value: { cmd: 'config' } },
+      { text: '🖥️ Bot列表', value: { cmd: 'ps' } },
+      { text: '🔄 重连', value: { cmd: 'reconnect' } },
     ]),
   ]);
 }
