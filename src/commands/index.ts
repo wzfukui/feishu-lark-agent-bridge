@@ -7,6 +7,8 @@ import { capabilityFor } from '../agent/capability';
 import { DEFAULT_MODEL, normalizeModelSelection, supportedModels } from '../agent/models';
 import type { AgentAdapter } from '../agent/types';
 import type { ActiveRuns } from '../bot/active-runs';
+import { formatBusyStatusReply, formatRunSummaryLine } from '../bot/busy-feedback';
+import type { PendingQueue } from '../bot/pending-queue';
 import {
   accountCurrentCard,
   accountFailureCard,
@@ -135,6 +137,7 @@ export interface CommandContext {
   workspaces: WorkspaceStore;
   agent: AgentAdapter;
   activeRuns: ActiveRuns;
+  pending?: PendingQueue;
   processPool?: ProcessPool;
   runExecutor?: RunExecutor;
   controls: Controls;
@@ -176,6 +179,7 @@ const handlers: Record<string, Handler> = {
   '/ws': handleWs,
   '/resume': handleResume,
   '/status': handleStatus,
+  '/progress': handleProgress,
   '/help': handleHelp,
   '/account': handleAccount,
   '/config': handleConfig,
@@ -335,6 +339,7 @@ async function handleNew(args: string, ctx: CommandContext): Promise<void> {
   }
 
   const wasRunning = ctx.activeRuns.interrupt(ctx.scope);
+  const dropped = ctx.pending?.cancel(ctx.scope) ?? [];
   if (ctx.sessionCatalog && ctx.sessionCatalogIdentity) {
     ctx.sessionCatalog.archiveActive({
       ...ctx.sessionCatalogIdentity,
@@ -342,7 +347,8 @@ async function handleNew(args: string, ctx: CommandContext): Promise<void> {
     });
   }
   ctx.sessions.clear(ctx.scope);
-  await reply(ctx, wasRunning ? '已中断当前任务并开始新会话。' : '已开始新会话。');
+  const base = wasRunning ? '已中断当前任务并开始新会话。' : '已开始新会话。';
+  await reply(ctx, dropped.length > 0 ? `${base}（已取消 ${dropped.length} 条排队消息）` : base);
 }
 
 async function handleNewChat(rawName: string, ctx: CommandContext): Promise<void> {
@@ -401,9 +407,11 @@ async function handleCd(args: string, ctx: CommandContext): Promise<void> {
     return;
   }
   ctx.activeRuns.interrupt(ctx.scope);
+  const dropped = ctx.pending?.cancel(ctx.scope) ?? [];
   ctx.workspaces.setCwd(ctx.scope, workspace.cwdRealpath);
   ctx.sessions.clear(ctx.scope);
-  await reply(ctx, `✓ 已切换 cwd 到 \`${workspace.cwdRealpath}\`\n（session 已重置）`);
+  const suffix = dropped.length > 0 ? `（已取消 ${dropped.length} 条排队消息）` : '';
+  await reply(ctx, `✓ 已切换 cwd 到 \`${workspace.cwdRealpath}\`\n（session 已重置）${suffix}`);
 }
 
 async function handleWs(args: string, ctx: CommandContext): Promise<void> {
@@ -466,9 +474,11 @@ async function handleWsUse(name: string, ctx: CommandContext): Promise<void> {
     return;
   }
   ctx.activeRuns.interrupt(ctx.scope);
+  const dropped = ctx.pending?.cancel(ctx.scope) ?? [];
   ctx.workspaces.setCwd(ctx.scope, workspace.cwdRealpath);
   ctx.sessions.clear(ctx.scope);
-  await reply(ctx, `✓ 已切换到 \`${name}\` (${workspace.cwdRealpath})\n（session 已重置）`);
+  const suffix = dropped.length > 0 ? `（已取消 ${dropped.length} 条排队消息）` : '';
+  await reply(ctx, `✓ 已切换到 \`${name}\` (${workspace.cwdRealpath})\n（session 已重置）${suffix}`);
 }
 
 async function handleWsRemove(name: string, ctx: CommandContext): Promise<void> {
@@ -652,6 +662,7 @@ async function applyResume(sessionId: string, ctx: CommandContext): Promise<void
       return;
     }
     ctx.activeRuns.interrupt(ctx.scope);
+    ctx.pending?.cancel(ctx.scope);
     catalog.upsertActive({ ...identity, sessionId: chosen });
     await reply(ctx, RESUME_APPLIED_REPLY);
     return;
@@ -661,6 +672,7 @@ async function applyResume(sessionId: string, ctx: CommandContext): Promise<void
     const resolved = consumeResumeCandidate(sessionId, ctx.sessionCatalogIdentity);
     if (resolved) {
       ctx.activeRuns.interrupt(ctx.scope);
+      ctx.pending?.cancel(ctx.scope);
       if (ctx.sessionCatalogIdentity.agentId === 'codex') {
         ctx.sessionCatalog.upsertActive({
           scopeId: ctx.sessionCatalogIdentity.scopeId,
@@ -697,6 +709,7 @@ async function applyResume(sessionId: string, ctx: CommandContext): Promise<void
       return;
     }
     ctx.activeRuns.interrupt(ctx.scope);
+    ctx.pending?.cancel(ctx.scope);
     if (ctx.sessionCatalogIdentity.agentId === 'claude') {
       ctx.sessions.set(ctx.scope, sessionId, ctx.sessionCatalogIdentity.cwdRealpath);
     }
@@ -722,6 +735,7 @@ async function applyResume(sessionId: string, ctx: CommandContext): Promise<void
     return;
   }
   ctx.activeRuns.interrupt(ctx.scope);
+  ctx.pending?.cancel(ctx.scope);
   ctx.sessions.set(ctx.scope, sessionId, cwd);
   await reply(ctx, RESUME_APPLIED_REPLY);
 }
@@ -898,6 +912,10 @@ async function handleStatus(_args: string, ctx: CommandContext): Promise<void> {
     agentKind !== 'claude' && ctx.sessionCatalog && ctx.sessionCatalogIdentity
       ? ctx.sessionCatalog.activeFor(ctx.sessionCatalogIdentity)
       : undefined;
+  const activeHandle = ctx.activeRuns.get(ctx.scope);
+  const isScopeBlocked = ctx.pending?.isBlocked(ctx.scope) ?? false;
+  const showToolCalls = getShowToolCalls(ctx.controls.cfg);
+  const queuedMessages = ctx.pending?.size(ctx.scope) ?? 0;
   const card = statusCard({
     profileName: ctx.controls.profile,
     cwd,
@@ -907,7 +925,13 @@ async function handleStatus(_args: string, ctx: CommandContext): Promise<void> {
     agentName: ctx.agent.displayName,
     runtimeAccess: runtimeAccessStatus(ctx.controls.profileConfig),
     larkCliStatus: await larkCliStatus(ctx),
-    activeRun: Boolean(ctx.activeRuns.get(ctx.scope)),
+    activeRun: Boolean(activeHandle) || isScopeBlocked,
+    activeRunSummary: activeHandle
+      ? formatRunSummaryLine(activeHandle.progress, Date.now(), showToolCalls)
+      : isScopeBlocked
+        ? '正在启动或等待执行槽位'
+        : undefined,
+    queuedMessages,
     activeScopes: ctx.activeRuns.scopes().filter((scope) => !scope.startsWith('comment:')),
     activeCommentScopes: ctx.activeRuns.scopes().filter((scope) => scope.startsWith('comment:')),
     queue: ctx.processPool?.snapshot(),
@@ -916,6 +940,26 @@ async function handleStatus(_args: string, ctx: CommandContext): Promise<void> {
     chatMode: ctx.chatMode,
   });
   await ctx.channel.send(ctx.msg.chatId, { card }, commandReplyOptions(ctx));
+}
+
+async function handleProgress(_args: string, ctx: CommandContext): Promise<void> {
+  const active = ctx.activeRuns.get(ctx.scope);
+  const isScopeBlocked = ctx.pending?.isBlocked(ctx.scope) ?? false;
+  const queuedCount = ctx.pending?.size(ctx.scope) ?? 0;
+  if (!active && !isScopeBlocked) {
+    const suffix = queuedCount > 0 ? `（当前排队消息：${queuedCount} 条）` : '';
+    await reply(ctx, `当前会话没有正在执行的任务。${suffix}`);
+    return;
+  }
+  await reply(
+    ctx,
+    formatBusyStatusReply({
+      progress: active?.progress,
+      queuedCount,
+      fromCommand: true,
+      showToolCalls: getShowToolCalls(ctx.controls.cfg),
+    }),
+  );
 }
 
 function formatOwnerState(ctx: CommandContext): string {
@@ -935,23 +979,36 @@ async function handleStop(args: string, ctx: CommandContext): Promise<void> {
   }
   const scope = targetScope || ctx.scope;
   const ok = ctx.activeRuns.interrupt(scope);
+  const dropped = ctx.pending?.cancel(scope) ?? [];
   log.info('command', 'stop', {
     scope,
     targeted: Boolean(targetScope),
     interrupted: ok,
+    droppedPending: dropped.length,
   });
   if (targetScope) {
-    await reply(
-      ctx,
-      ok
-        ? `已请求停止 \`${scope}\`。`
-        : `未找到正在运行的任务：\`${scope}\`。`,
-    );
+    if (ok && dropped.length > 0) {
+      await reply(ctx, `已请求停止 \`${scope}\`，并取消了 ${dropped.length} 条排队消息。`);
+    } else if (ok) {
+      await reply(ctx, `已请求停止 \`${scope}\`。`);
+    } else if (dropped.length > 0) {
+      await reply(
+        ctx,
+        `未找到正在运行的任务：\`${scope}\`，但已取消 ${dropped.length} 条排队消息。`,
+      );
+    } else {
+      await reply(ctx, `未找到正在运行的任务：\`${scope}\`。`);
+    }
+  } else if (ok && dropped.length > 0) {
+    await reply(ctx, `已请求停止当前任务，并取消了 ${dropped.length} 条排队消息。`);
+  } else if (!ok && dropped.length > 0) {
+    await reply(ctx, `当前会话没有正在运行的任务，已取消 ${dropped.length} 条排队消息。`);
   } else if (!ok) {
     await reply(ctx, '当前会话没有正在运行的任务。');
   }
-  // No extra reply when stopping an active run in the current IM scope:
-  // its in-flight render loop will mark the card as interrupted and re-render.
+  // No extra reply when stopping an active run in the current IM scope with no
+  // cancelled queued messages: its in-flight render loop marks the card as
+  // interrupted and re-renders.
 }
 
 async function handleTimeout(args: string, ctx: CommandContext): Promise<void> {

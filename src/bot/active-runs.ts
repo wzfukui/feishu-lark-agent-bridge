@@ -1,8 +1,20 @@
 import type { AgentRun } from '../agent/types';
 
+export type RunPhase = 'starting' | 'thinking' | 'tool_running' | 'streaming';
+
+export interface RunProgress {
+  startedAt: number;
+  lastEventAt?: number;
+  lastPublicProgress?: string;
+  lastPublicProgressAt?: number;
+  activeTools: string[];
+  phase: RunPhase;
+}
+
 export interface RunHandle {
   run: AgentRun;
   interrupted: boolean;
+  progress: RunProgress;
 }
 
 export class ActiveRuns {
@@ -22,12 +34,20 @@ export class ActiveRuns {
     };
   }
 
-  register(chatId: string, run: AgentRun): RunHandle {
+  register(chatId: string, run: AgentRun, startedAt = Date.now()): RunHandle {
     if (this.handles.has(chatId)) {
       throw new Error(`run already active for scope: ${chatId}`);
     }
     this.reservations.delete(chatId);
-    const handle: RunHandle = { run, interrupted: false };
+    const handle: RunHandle = {
+      run,
+      interrupted: false,
+      progress: {
+        startedAt,
+        activeTools: [],
+        phase: 'starting',
+      },
+    };
     this.handles.set(chatId, handle);
     return handle;
   }

@@ -74,6 +74,8 @@ export interface StatusInfo {
   };
   larkCliStatus?: 'app' | 'user-ready' | 'user-missing' | 'check-failed';
   activeRun: boolean;
+  activeRunSummary?: string;
+  queuedMessages?: number;
   activeScopes?: string[];
   activeCommentScopes?: string[];
   queue?: { active: number; waiting: number; cap: number };
@@ -106,7 +108,16 @@ export function statusCard(info: StatusInfo): object {
     `🤖 **agent**: ${escapeMd(info.agentName)}`,
     `🛡 **${escapeMd(info.runtimeAccess.label)}**: ${escapeMd(info.runtimeAccess.value)}`,
     ...(info.larkCliStatus ? [`🔐 **lark-cli**: ${info.larkCliStatus}`] : []),
-    `🏃 **active run**: ${info.activeRun ? 'yes' : 'no'}`,
+    `🏃 **active run**: ${
+      info.activeRun
+        ? info.activeRunSummary
+          ? `yes（${escapeMd(info.activeRunSummary)}）`
+          : 'yes'
+        : 'no'
+    }`,
+    ...(info.queuedMessages && info.queuedMessages > 0
+      ? [`📥 **queued**: ${info.queuedMessages} 条消息等待执行`]
+      : []),
     ...(info.activeScopes && info.activeScopes.length > 0
       ? [
           `🏃 **active scopes**: ${info.activeScopes.map((scope) => `\`${escapeCode(scope)}\``).join(', ')}`,
@@ -192,7 +203,8 @@ export function helpCard(agentName = 'Agent'): object {
         '- `/account` — 查看当前应用；`/account change` 换 appId/secret 并重连',
         '- `/config` — 调整偏好、访问控制和 lark-cli 身份策略',
         '- `/status` — 当前状态',
-        '- `/stop` — 结束当前正在跑的任务（也可点卡片底部 ⏹ 终止 按钮）',
+        '- `/progress` — 查看当前任务的实时进展（不打断、不入队）',
+        '- `/stop` — 结束当前正在跑的任务并取消排队消息（也可点卡片底部 ⏹ 终止 按钮）',
         '- `/stop comment:<scopeHash>` — 管理员停止云文档评论任务',
         '- `/timeout [N|off|default]` — 当前 session 的探活分钟数,`/config` 改全局默认',
         '- `/timeout comment:<scopeHash> N` — 管理员设置云文档评论任务探活',

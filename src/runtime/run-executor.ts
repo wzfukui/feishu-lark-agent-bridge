@@ -151,7 +151,7 @@ export class RunExecutor {
 
     let handle: RunHandle;
     try {
-      handle = this.activeRuns.register(input.scopeId, run);
+      handle = this.activeRuns.register(input.scopeId, run, startedAt);
     } catch (err) {
       releaseScope();
       release();

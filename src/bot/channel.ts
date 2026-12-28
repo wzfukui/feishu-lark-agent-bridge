@@ -68,7 +68,14 @@ import { ProcessPool } from './process-pool';
 import { createRollingMarkdownStream, type LazyMarkdownProgress } from './rolling-markdown-stream';
 import { fetchQuotedContext, fetchTopicContext, type QuotedContext } from './quote';
 import { lookupMessageThreadId } from './thread-id';
-import { addWorkingReaction, removeReaction } from './reaction';
+import { addQueuedReaction, addWorkingReaction, removeReaction } from './reaction';
+import {
+  BusyFeedbackTracker,
+  formatBusyStatusReply,
+  formatQueuedAck,
+  isBusyStatusQuery,
+  syncRunProgress,
+} from './busy-feedback';
 import { fetchKnownChats } from './lark-info';
 import type { AppPaths } from '../config/app-paths';
 import {
@@ -274,63 +281,72 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
 
   const channel = createLarkChannel(opts);
   const media = new MediaCache(channel, deps.appPaths?.mediaDir);
+  const busyFeedback = new BusyFeedbackTracker();
 
   // Pending → run handoff: while a run is active on a chat, block its pending
   // queue so messages keep accumulating without flushing. When the run ends,
   // unblock arms a fresh quiet-window timer. Net effect: at most one run per
   // chat in flight, and everything sent during a run merges into the next
   // batch (only flushed once 600ms of silence has passed *after* the run).
-  const pending = new PendingQueue(DEBOUNCE_MS, (scope, batch) => {
-    const firstMsg = batch[0];
-    if (!firstMsg) return;
-    pending.block(scope);
-    void withTrace({ chatId: firstMsg.chatId }, async () => {
-      log.info('flush', 'start', {
-        scope,
-        batchSize: batch.length,
-        chatId: firstMsg.chatId,
-        threadId: firstMsg.threadId,
-        msgId: firstMsg.messageId,
-      });
-      try {
-        const resolvedMode = await chatModeCache.resolve(channel, firstMsg.chatId);
-        // Feishu/Lark converted topic groups may still resolve as `group` from
-        // the chat info API/cache, while message events already carry threadId.
-        // Treat threadId as authoritative for IM messages so scope and replies
-        // stay isolated per topic.
-        const mode = firstMsg.threadId ? 'topic' : resolvedMode;
-        if (firstMsg.threadId && resolvedMode !== 'topic') {
-          chatModeCache.invalidate(firstMsg.chatId);
-          logThreadModeOverride({
-            chatId: firstMsg.chatId,
-            resolvedMode,
-            threadId: firstMsg.threadId,
-          });
-        }
-        await runAgentBatch({
-          channel,
-          executor,
-          sessions,
-          sessionCatalog,
-          workspaces,
-          media,
-          batch,
-          controls,
-          cotClient,
-          callbackAuth,
-          activePolicyFingerprints,
-          lastRunModelByScope,
+  const pending = new PendingQueue(
+    DEBOUNCE_MS,
+    (scope, batch) => {
+      const firstMsg = batch[0];
+      if (!firstMsg) return;
+      pending.block(scope);
+      busyFeedback.clearScope(scope, channel);
+      void withTrace({ chatId: firstMsg.chatId }, async () => {
+        log.info('flush', 'start', {
           scope,
-          mode,
+          batchSize: batch.length,
+          chatId: firstMsg.chatId,
+          threadId: firstMsg.threadId,
+          msgId: firstMsg.messageId,
         });
-      } catch (err) {
-        log.fail('flush', err);
-      } finally {
-        pending.unblock(scope);
-        log.info('flush', 'end');
-      }
-    });
-  });
+        try {
+          const resolvedMode = await chatModeCache.resolve(channel, firstMsg.chatId);
+          // Feishu/Lark converted topic groups may still resolve as `group` from
+          // the chat info API/cache, while message events already carry threadId.
+          // Treat threadId as authoritative for IM messages so scope and replies
+          // stay isolated per topic.
+          const mode = firstMsg.threadId ? 'topic' : resolvedMode;
+          if (firstMsg.threadId && resolvedMode !== 'topic') {
+            chatModeCache.invalidate(firstMsg.chatId);
+            logThreadModeOverride({
+              chatId: firstMsg.chatId,
+              resolvedMode,
+              threadId: firstMsg.threadId,
+            });
+          }
+          await runAgentBatch({
+            channel,
+            executor,
+            sessions,
+            sessionCatalog,
+            workspaces,
+            media,
+            batch,
+            controls,
+            cotClient,
+            callbackAuth,
+            activePolicyFingerprints,
+            lastRunModelByScope,
+            scope,
+            mode,
+          });
+        } catch (err) {
+          log.fail('flush', err);
+        } finally {
+          pending.unblock(scope);
+          busyFeedback.resetAckCooldown(scope);
+          log.info('flush', 'end');
+        }
+      });
+    },
+    (scope) => {
+      busyFeedback.clearScope(scope, channel);
+    },
+  );
 
   // Counter for stdout reconnect escalation; reset on `reconnected`.
   let consecutiveReconnects = 0;
@@ -346,6 +362,7 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
           workspaces,
           activeRuns,
           pending,
+          busyFeedback,
           msg,
           controls,
           chatModeCache,
@@ -522,6 +539,7 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
       meetingManager?.dispose();
       controls.meeting = undefined;
       pending.cancelAll();
+      busyFeedback.clearAll(channel);
       const [disconnectResult, stopAllResult, ...flushResults] = await Promise.allSettled([
         channel.disconnect(),
         activeRuns.stopAll(),
@@ -622,6 +640,7 @@ interface IntakeDeps {
   workspaces: WorkspaceStore;
   activeRuns: ActiveRuns;
   pending: PendingQueue;
+  busyFeedback: BusyFeedbackTracker;
   msg: NormalizedMessage;
   controls: Controls;
   chatModeCache: ChatModeCache;
@@ -645,6 +664,7 @@ async function intakeMessage(deps: IntakeDeps): Promise<void> {
     workspaces,
     activeRuns,
     pending,
+    busyFeedback,
     msg,
     controls,
     chatModeCache,
@@ -767,6 +787,7 @@ async function intakeMessage(deps: IntakeDeps): Promise<void> {
     workspaces,
     agent,
     activeRuns,
+    pending,
     sessionCatalog,
     sessionCatalogIdentity: await commandSessionCatalogIdentity({
       msg: emsg,
@@ -781,13 +802,74 @@ async function intakeMessage(deps: IntakeDeps): Promise<void> {
     controls,
   });
   if (handled) {
-    const dropped = pending.cancel(scope);
-    log.info('intake', 'command', { scope, droppedPending: dropped.length });
+    log.info('intake', 'command', { scope });
+    return;
+  }
+
+  const activeHandle = activeRuns.get(scope);
+  const isBusy = pending.isBlocked(scope) || Boolean(activeHandle);
+  const replyOpts = {
+    replyTo: emsg.messageId,
+    ...(chatMode === 'topic' && threadId ? { replyInThread: true } : {}),
+  };
+
+  if (
+    isBusy &&
+    emsg.resources.length === 0 &&
+    !replyQuoteTargetForMessage(emsg, chatMode) &&
+    isBusyStatusQuery(emsg.content)
+  ) {
+    const statusReply = formatBusyStatusReply({
+      progress: activeHandle?.progress,
+      queuedCount: pending.size(scope),
+      showToolCalls: getShowToolCalls(controls.cfg),
+    });
+    log.info('intake', 'busy-status-reply', {
+      scope,
+      queuedCount: pending.size(scope),
+    });
+    try {
+      await channel.send(emsg.chatId, { markdown: statusReply }, replyOpts);
+    } catch (err) {
+      log.warn('intake', 'busy-status-reply-failed', {
+        scope,
+        err: err instanceof Error ? err.message : String(err),
+      });
+    }
     return;
   }
 
   const size = pending.push(scope, emsg);
-  log.info('intake', 'queued', { scope, queueSize: size, debounceMs: DEBOUNCE_MS });
+  log.info('intake', 'queued', {
+    scope,
+    queueSize: size,
+    debounceMs: DEBOUNCE_MS,
+    busy: isBusy,
+  });
+
+  if (isBusy) {
+    busyFeedback.trackQueuedReaction(
+      scope,
+      emsg.messageId,
+      addQueuedReaction(channel, emsg.messageId),
+    );
+    if (busyFeedback.shouldSendQueuedAck(scope)) {
+      busyFeedback.markQueuedAckSent(scope);
+      const ack = formatQueuedAck({
+        progress: activeHandle?.progress,
+        queueSize: size,
+        showToolCalls: getShowToolCalls(controls.cfg),
+      });
+      try {
+        await channel.send(emsg.chatId, { markdown: ack }, replyOpts);
+      } catch (err) {
+        log.warn('intake', 'queued-ack-failed', {
+          scope,
+          err: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+  }
 }
 
 interface RunBatchDeps {
@@ -1633,10 +1715,12 @@ async function processAgentStream(
       armOrPauseIdle();
 
       if (evt.type === 'system') {
+        syncRunProgress(handle, state, evt);
         recordSession(evt);
         continue;
       }
       if (evt.type === 'usage') {
+        syncRunProgress(handle, state, evt);
         const { costUsd, inputTokens, outputTokens } = evt;
         if (costUsd !== undefined || inputTokens !== undefined || outputTokens !== undefined) {
           log.info('agent', 'usage', {
@@ -1654,6 +1738,7 @@ async function processAgentStream(
       const prevTerminal = state.terminal;
       const prevFooter = state.footer;
       state = reduce(state, evt);
+      syncRunProgress(handle, state, evt);
       if (state.footer !== prevFooter || state.terminal !== prevTerminal) {
         log.info('card', 'transition', { footer: state.footer, terminal: state.terminal });
       }

@@ -16,13 +16,35 @@ export async function addWorkingReaction(
   channel: LarkChannel,
   messageId: string,
 ): Promise<string | undefined> {
+  return addReactionSafe(channel, messageId, 'Typing');
+}
+
+/**
+ * Add an "OK" reaction to a message that arrived while a run is already active
+ * and was queued for the next turn. Gives instant per-message visual feedback
+ * even when the text ack is throttled for rapid bursts.
+ */
+export async function addQueuedReaction(
+  channel: LarkChannel,
+  messageId: string,
+): Promise<string | undefined> {
+  return addReactionSafe(channel, messageId, 'OK');
+}
+
+async function addReactionSafe(
+  channel: LarkChannel,
+  messageId: string,
+  emojiType: string,
+): Promise<string | undefined> {
+  if (typeof channel.addReaction !== 'function') return undefined;
   try {
-    const id = await channel.addReaction(messageId, 'Typing');
-    if (id) log.info('reaction', 'added', { messageId, reactionId: id });
+    const id = await channel.addReaction(messageId, emojiType);
+    if (id) log.info('reaction', 'added', { messageId, reactionId: id, emojiType });
     return id;
   } catch (err) {
     log.warn('reaction', 'add-failed', {
       messageId,
+      emojiType,
       err: err instanceof Error ? err.message : String(err),
     });
     return undefined;
@@ -36,6 +58,7 @@ export async function removeReaction(
   messageId: string,
   reactionId: string,
 ): Promise<void> {
+  if (typeof channel.removeReaction !== 'function') return;
   try {
     await channel.removeReaction(messageId, reactionId);
     log.info('reaction', 'removed', { messageId, reactionId });

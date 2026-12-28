@@ -7,6 +7,7 @@ interface PendingEntry {
 }
 
 export type FlushHandler = (scope: string, batch: NormalizedMessage[]) => void;
+export type CancelHandler = (scope: string, dropped: NormalizedMessage[]) => void;
 
 /**
  * Per-scope debounce queue. `scope` is the session scope string (typically
@@ -25,10 +26,20 @@ export class PendingQueue {
   private readonly blocked = new Set<string>();
   private readonly delayMs: number;
   private readonly onFlush: FlushHandler;
+  private readonly onCancel: CancelHandler | undefined;
 
-  constructor(delayMs: number, onFlush: FlushHandler) {
+  constructor(delayMs: number, onFlush: FlushHandler, onCancel?: CancelHandler) {
     this.delayMs = delayMs;
     this.onFlush = onFlush;
+    this.onCancel = onCancel;
+  }
+
+  isBlocked(scope: string): boolean {
+    return this.blocked.has(scope);
+  }
+
+  size(scope: string): number {
+    return this.map.get(scope)?.messages.length ?? 0;
   }
 
   push(scope: string, msg: NormalizedMessage): number {
@@ -51,15 +62,20 @@ export class PendingQueue {
     if (!entry) return [];
     if (entry.timer) clearTimeout(entry.timer);
     this.map.delete(scope);
+    this.onCancel?.(scope, entry.messages);
     return entry.messages;
   }
 
   cancelAll(): void {
-    for (const entry of this.map.values()) {
+    const entries = [...this.map.entries()];
+    for (const [, entry] of entries) {
       if (entry.timer) clearTimeout(entry.timer);
     }
     this.map.clear();
     this.blocked.clear();
+    for (const [scope, entry] of entries) {
+      this.onCancel?.(scope, entry.messages);
+    }
   }
 
   /** Pause the debounce timer; pushed messages keep accumulating. */
